@@ -1,0 +1,69 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+
+export default function SetPasswordPage() {
+  const router = useRouter();
+  const [password, setPassword] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    const supabase = createClient();
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) router.replace("/");
+    });
+  }, [router]);
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage("");
+
+    if (password.length < 8) {
+      setErrorMessage("Пароль должен содержать не менее 8 символов.");
+      return;
+    }
+
+    if (password !== confirmation) {
+      setErrorMessage("Пароли не совпадают.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    const supabase = createClient();
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) {
+      setErrorMessage("Не удалось сохранить пароль. Откройте ссылку из письма ещё раз.");
+      setIsSubmitting(false);
+      return;
+    }
+
+    router.replace("/auth/redirect");
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-intro">
+        <div className="brand brand-light"><span className="brand-mark">L</span><span>Lingua<span className="brand-dot">.</span></span></div>
+        <div className="auth-intro-copy"><p className="eyebrow-light"><span /> Приглашение</p><h1>Добро<br />пожаловать.</h1><p>Придумайте пароль, чтобы войти в свой личный кабинет.</p></div>
+        <p className="auth-footer">Lingua platform · 2026</p>
+      </section>
+      <section className="auth-panel">
+        <div className="auth-panel-inner">
+          <p className="eyebrow">Завершение регистрации</p>
+          <h2>Создайте пароль</h2>
+          <p className="auth-description">Он нужен только вам. Не передавайте его преподавателю или другим ученикам.</p>
+          <form className="login-form" onSubmit={handleSubmit}>
+            <label>Новый пароль<input autoComplete="new-password" onChange={(event) => setPassword(event.target.value)} required type="password" value={password} /></label>
+            <label>Повторите пароль<input autoComplete="new-password" onChange={(event) => setConfirmation(event.target.value)} required type="password" value={confirmation} /></label>
+            <button className="primary-button login-button" disabled={isSubmitting} type="submit">{isSubmitting ? "Сохраняем..." : "Продолжить"}</button>
+            {errorMessage && <p className="auth-error" role="alert">{errorMessage}</p>}
+          </form>
+        </div>
+      </section>
+    </main>
+  );
+}

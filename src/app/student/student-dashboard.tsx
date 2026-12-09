@@ -32,8 +32,8 @@ export default function StudentDashboard({ data }: { data: StudentDashboardData 
   const nextLesson = upcomingLessons[0];
   const completedTasks = data.tasks.filter(task => task.state === "reviewed").length;
   const activeTasks = data.tasks.filter(task => task.state !== "reviewed").length;
-  useLiveRefresh(activeTab === "Чат" || activeTab === "Главная", busy);
-  function selectTab(tab: string) { setActiveTab(tab as StudentTab); setFeedback(null); }
+  const refresh = useLiveRefresh(activeTab === "Чат" || activeTab === "Главная", busy);
+  function selectTab(tab: string) { setActiveTab(tab as StudentTab); setFeedback(null); if (tab === "Чат" || tab === "Главная") refresh(); }
 
   async function handleHomework(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

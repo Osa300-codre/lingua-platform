@@ -46,21 +46,29 @@ export function useDashboardActions() {
   return { pendingAction, feedback, setFeedback, runAction };
 }
 
-// Refresh only visible tabs, and never interrupt an in-flight mutation.
-// This also renews the short-lived private file links without a full page reload.
+// Refresh visible tabs on a short cadence so new chat messages and other
+// server data arrive without a manual reload, and never interrupt a mutation.
+// This also renews the short-lived private file links without a full reload.
 export function useLiveRefresh(enabled: boolean, busy: boolean) {
   const router = useRouter();
+  const refresh = useCallback(() => {
+    if (!busy && navigator.onLine && document.visibilityState === "visible") router.refresh();
+  }, [busy, router]);
   useEffect(() => {
-    const refresh = () => {
-      if (!busy && navigator.onLine && document.visibilityState === "visible") router.refresh();
+    // Chat-like screens refresh every few seconds; other tabs stay fresh too.
+    const timer = window.setInterval(refresh, enabled ? 4_000 : 15_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
     };
-    const timer = window.setInterval(refresh, enabled ? 20_000 : 240_000);
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [enabled, busy, router]);
+  }, [enabled, refresh]);
+  return refresh;
 }

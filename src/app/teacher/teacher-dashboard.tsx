@@ -39,9 +39,9 @@ export default function TeacherDashboard({ data }: { data: TeacherDashboardData 
   const selectedConversation = data.conversations.find(item => item.studentId === selectedStudent?.id);
   const waitingTasks = data.assignments.filter(task => task.submissionState === "submitted").length;
   const upcomingLessons = data.lessons.filter(lesson => lesson.state === "scheduled" && isFuture(lesson.endsAt, data.now));
-  useLiveRefresh(activeTab === "Сообщения" || activeTab === "Обзор", busy);
+  const refresh = useLiveRefresh(activeTab === "Сообщения" || activeTab === "Обзор", busy);
 
-  function selectTab(tab: string) { setActiveTab(tab as TeacherTab); setFeedback(null); }
+  function selectTab(tab: string) { setActiveTab(tab as TeacherTab); setFeedback(null); if (tab === "Сообщения" || tab === "Обзор") refresh(); }
   function selectStudent(id: string) {
     setSelectedStudentId(id); setMessage(""); setFeedback(null);
     setIsTaskFormOpen(false); setIsLessonFormOpen(false); setIsMaterialFormOpen(false);

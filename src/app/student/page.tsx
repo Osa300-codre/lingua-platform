@@ -33,14 +33,14 @@ export default async function StudentPage() {
       .maybeSingle(),
     supabase
       .from("file_assets")
-      .select("id, original_name, mime_type, object_path, bucket")
+      .select("id, original_name, mime_type, object_path, bucket, assignment_id")
       .eq("student_id", user.id)
       .eq("bucket", "study-materials")
       .order("created_at", { ascending: false }),
   ]);
 
   const assignmentIds = (assignments ?? []).map((assignment) => assignment.id);
-  const [{ data: submissions }, { data: teacher }, { data: messages }] = await Promise.all([
+  const [{ data: submissions }, { data: teacher }, { data: messages }, { data: assignmentAssets }] = await Promise.all([
     assignmentIds.length
       ? supabase
           .from("homework_submissions")
@@ -58,9 +58,16 @@ export default async function StudentPage() {
           .order("created_at")
           .limit(50)
       : Promise.resolve({ data: [] }),
+    assignmentIds.length
+      ? supabase
+          .from("file_assets")
+          .select("id, assignment_id, original_name, mime_type, object_path, bucket")
+          .in("assignment_id", assignmentIds)
+          .eq("bucket", "study-materials")
+      : Promise.resolve({ data: [] }),
   ]);
 
-  const materialLinks = await Promise.all((materials ?? []).map(async (material) => {
+  const materialLinks = await Promise.all((materials ?? []).filter((material) => !material.assignment_id).map(async (material) => {
     const { data: signedUrl } = await supabase.storage
       .from(material.bucket)
       .createSignedUrl(material.object_path, 600);
@@ -72,8 +79,28 @@ export default async function StudentPage() {
       url: signedUrl?.signedUrl ?? null,
     };
   }));
+  const attachmentLinks = await Promise.all((assignmentAssets ?? []).map(async (asset) => {
+    const { data: signedUrl } = await supabase.storage
+      .from(asset.bucket)
+      .createSignedUrl(asset.object_path, 600);
+
+    return {
+      id: asset.id,
+      assignmentId: asset.assignment_id,
+      name: asset.original_name,
+      mimeType: asset.mime_type,
+      url: signedUrl?.signedUrl ?? null,
+    };
+  }));
 
   const submissionByAssignment = new Map((submissions ?? []).map((submission) => [submission.assignment_id, submission.state]));
+  const attachmentsByAssignment = new Map<string, typeof attachmentLinks>();
+  attachmentLinks.forEach((attachment) => {
+    if (!attachment.assignmentId) return;
+    const attachments = attachmentsByAssignment.get(attachment.assignmentId) ?? [];
+    attachments.push(attachment);
+    attachmentsByAssignment.set(attachment.assignmentId, attachments);
+  });
   const data: StudentDashboardData = {
     profileName: profile?.full_name ?? "Ученик",
     teacherName: teacher?.full_name ?? "Преподаватель",
@@ -93,6 +120,7 @@ export default async function StudentPage() {
       instructions: assignment.instructions,
       dueAt: assignment.due_at,
       state: submissionByAssignment.get(assignment.id) ?? null,
+      attachments: attachmentsByAssignment.get(assignment.id) ?? [],
     })),
     messages: (messages ?? []).map((message) => ({
       id: message.id,

@@ -43,6 +43,7 @@ const acceptedMaterialTypes = new Set([
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "image/jpeg",
   "image/png",
+  "image/webp",
   "video/mp4",
 ]);
 
@@ -174,25 +175,63 @@ export async function createAssignment(formData: FormData) {
     instructions: formData.get("instructions") ?? "",
     dueAt: formData.get("dueAt") || undefined,
   });
+  const attachment = formData.get("attachment");
+  const file = typeof attachment === "string" ? null : attachment;
 
   if (!parsed.success || (parsed.data.dueAt && Number.isNaN(new Date(parsed.data.dueAt).getTime()))) {
     return { error: "Проверьте данные задания." };
   }
+  if (file && file.size > 0 && (!acceptedMaterialTypes.has(file.type) || file.size > 52_428_800)) {
+    return { error: "Прикрепите PDF, документ, изображение или видео до 50 МБ." };
+  }
 
   const { supabase, user } = await getTeacherClient();
-  const { error } = await supabase.from("homework_assignments").insert({
-    student_id: parsed.data.studentId,
-    teacher_id: user.id,
-    title: parsed.data.title,
-    instructions: parsed.data.instructions,
-    due_at: parsed.data.dueAt ? new Date(parsed.data.dueAt).toISOString() : null,
-  });
+  const { data: assignment, error } = await supabase
+    .from("homework_assignments")
+    .insert({
+      student_id: parsed.data.studentId,
+      teacher_id: user.id,
+      title: parsed.data.title,
+      instructions: parsed.data.instructions,
+      due_at: parsed.data.dueAt ? new Date(parsed.data.dueAt).toISOString() : null,
+    })
+    .select("id")
+    .single();
 
-  if (error) {
+  if (error || !assignment) {
     return { error: "Не удалось создать задание." };
   }
 
+  if (file && file.size > 0) {
+    const safeName = file.name.replace(/[^\p{L}\p{N}._-]/gu, "_").slice(-120) || "assignment";
+    const objectPath = `${parsed.data.studentId}/${assignment.id}/${crypto.randomUUID()}-${safeName}`;
+    const { error: uploadError } = await supabase.storage
+      .from("study-materials")
+      .upload(objectPath, file, { contentType: file.type, upsert: false });
+
+    if (uploadError) {
+      return { error: "Задание создано, но файл не удалось загрузить." };
+    }
+
+    const { error: assetError } = await supabase.from("file_assets").insert({
+      student_id: parsed.data.studentId,
+      assignment_id: assignment.id,
+      bucket: "study-materials",
+      object_path: objectPath,
+      original_name: file.name.slice(0, 255),
+      mime_type: file.type,
+      byte_size: file.size,
+      created_by: user.id,
+    });
+
+    if (assetError) {
+      await supabase.storage.from("study-materials").remove([objectPath]);
+      return { error: "Задание создано, но файл не удалось сохранить." };
+    }
+  }
+
   revalidatePath("/teacher");
+  revalidatePath("/student");
   return { error: null };
 }
 

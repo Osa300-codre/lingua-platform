@@ -35,7 +35,7 @@ export function startMock(port = 3298) {
   const jwt = id => `${Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url")}.${Buffer.from(JSON.stringify({ sub: id, aud: "authenticated", role: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url")}.fixture`;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
-    res.setHeader("Access-Control-Allow-Origin", "http://127.0.0.1:3297");
+    res.setHeader("Access-Control-Allow-Origin", req.headers.origin || "http://localhost:3297");
     res.setHeader("Access-Control-Allow-Headers", "*"); res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
     const chunks = []; for await (const chunk of req) chunks.push(chunk);

@@ -23,7 +23,7 @@ export default async function StudentPage() {
   const details = await Promise.all([
     assignmentIds.length ? supabase.from("homework_submissions").select("id, assignment_id, state, body").in("assignment_id", assignmentIds) : Promise.resolve({ data: [], error: null }),
     student ? supabase.from("profiles").select("full_name").eq("id", student.teacher_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
-    conversation ? supabase.from("messages").select("id, body, created_at, sender_id").eq("conversation_id", conversation.id).order("created_at", { ascending: false }).limit(100) : Promise.resolve({ data: [], error: null }),
+    conversation ? supabase.from("messages").select("id, body, created_at, sender_id").eq("conversation_id", conversation.id).order("created_at", { ascending: false }).limit(1000) : Promise.resolve({ data: [], error: null }),
   ]);
   if (details.some(result => result.error)) throw new Error("Unable to load learning data");
   const [{ data: submissions }, { data: teacher }, { data: messages }] = details;

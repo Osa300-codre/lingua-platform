@@ -144,6 +144,24 @@ test("server and network failures show errors and re-enable controls", async ({ 
   await page.context().setOffline(false);
 });
 
+test("new chat messages appear for the other account without a reload", async ({ page, browser }) => {
+  await reset(page); await page.setViewportSize({ width: 1280, height: 1000 }); await login(page, "teacher");
+  await navigate(page, "Сообщения");
+  const studentContext = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
+  try {
+    const student = await studentContext.newPage();
+    await login(student, "student"); await navigate(student, "Чат");
+    const fromStudent = `Live student message ${Date.now()}`;
+    await student.getByLabel("Новое сообщение").fill(fromStudent);
+    await student.getByRole("button", { name: "Отправить сообщение" }).click();
+    await expect(page.locator(".message").filter({ hasText: fromStudent })).toBeVisible({ timeout: 12_000 });
+    const fromTeacher = `Live teacher message ${Date.now()}`;
+    await page.getByLabel("Новое сообщение").fill(fromTeacher);
+    await page.getByRole("button", { name: "Отправить сообщение" }).click();
+    await expect(student.locator(".message").filter({ hasText: fromTeacher })).toBeVisible({ timeout: 12_000 });
+  } finally { await studentContext.close(); }
+});
+
 test("empty roster, invitation and invalid-link feedback", async ({ page }) => {
   await reset(page, true); await login(page, "teacher");
   await expect(page.getByText("Ваш первый ученик")).toBeVisible();

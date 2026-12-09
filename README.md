@@ -1,36 +1,60 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Lingua — учебная платформа
 
-## Getting Started
+Закрытые кабинеты преподавателя английского и учеников: расписание, домашние задания, учебные материалы и личные сообщения.
 
-First, run the development server:
+## Локальный запуск
+
+Требуется Node.js 22+.
 
 ```bash
+npm ci
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+По умолчанию приложение открывается по адресу `http://localhost:3000`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Настройка окружения
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Секреты хранятся в `.env.local` локально и в переменных окружения хостинга при публикации. Не добавляйте их в Git.
 
-## Learn More
+| Переменная | Назначение |
+| --- | --- |
+| `SUPABASE_URL` | URL проекта Supabase |
+| `SUPABASE_PUBLISHABLE_KEY` | Публичный ключ Supabase |
+| `SUPABASE_SERVICE_ROLE_KEY` | Только серверный ключ: создание приглашений и архивирование ученика |
+| `SITE_URL` | Канонический публичный HTTPS-адрес сайта без `/auth/callback` |
 
-To learn more about Next.js, take a look at the following resources:
+Для URL и публичного ключа поддерживаются также существующие переменные `NEXT_PUBLIC_SUPABASE_URL` и `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Никогда не создавайте переменную `NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+На Netlify адрес определяется в порядке `SITE_URL` → `URL` → `NEXT_PUBLIC_SITE_URL`. В production адреса localhost, loopback и HTTP отвергаются: приглашения и восстановление пароля не должны вести на компьютер разработчика.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+В Supabase → Authentication → URL Configuration:
 
-## Deploy on Vercel
+- Site URL — фактический публичный адрес сайта;
+- Redirect URLs — тот же адрес с `/auth/callback`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Схема базы, RLS-политики и private Storage buckets находятся в `supabase/migrations/`. Новые загрузки идут из браузера напрямую по подписанному URL в private Storage; через Next.js Server Actions передаются только метаданные. Максимальный размер файла — 50 МиБ; допустимые форматы зависят от раздела.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Удаление ученика из списка — архивирование записи, а не удаление аккаунта. Чтобы вернуть ученика, используйте «Добавить существующий» с прежней почтой. Задания, файлы и переписка сохраняются.
+
+## Проверки перед публикацией
+
+```bash
+npm run lint
+npm test
+npm run build
+npx playwright install chromium webkit
+npm run test:browser
+```
+
+Браузерные проверки используют production-сборку, отдельный mock Supabase и тестовые учётные записи. Они не изменяют реальные аккаунты и учебные данные. Нужны свободные порты `3297` и `3298`.
+
+Покрытие включает Chromium и WebKit, ширины от 320 до 1920 px, отсутствие горизонтального переполнения, touch-навигацию, блокировку фона и управление фокусом в мобильном меню, задания и вложения, проверку работ, сообщения, удаление/возврат ученика и обработку ошибок сети.
+
+Скриншоты и диагностические материалы находятся в `test-results/`; каталог исключён из Git. При необходимости можно задать установленный Chromium через `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`.
+
+## Публикация
+
+Проект использует Next.js App Router; для кабинетов и Server Actions необходим совместимый серверный runtime, а не только статический хостинг. На Netlify используется интеграция Next.js. Перед production deploy проверьте переменные окружения и разрешённые redirect URL в Supabase.
+
+Локальная проверка с mock-сервером не заменяет контрольный вход, создание приглашения и проверку загрузки файла на опубликованном сайте. Реальные действия выполняйте с отдельным тестовым учеником и разрешения владельца.

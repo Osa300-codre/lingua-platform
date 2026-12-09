@@ -4,6 +4,8 @@ import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { getPublicSiteUrl } from "@/lib/site-url";
+import { fileAssetValues, resolveUploadedFile } from "@/lib/supabase/uploads";
 
 const rosterSchema = z.object({
   email: z.string().trim().email().max(320),
@@ -86,6 +88,43 @@ export async function addStudentToRoster(formData: FormData) {
   return { error: null };
 }
 
+export async function removeStudentFromRoster(formData: FormData) {
+  const parsed = z.string().uuid().safeParse(formData.get("studentId"));
+  if (!parsed.success) {
+    return { error: "Выберите ученика для удаления из списка." };
+  }
+
+  const { user } = await getTeacherClient();
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceRoleKey) {
+    return { error: "Удаление из списка пока не настроено. Обратитесь к администратору." };
+  }
+
+  const admin = createAdminClient(process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+  // There is no client-side UPDATE policy on students. Restrict this privileged
+  // update to the signed-in teacher's own roster; never delete the student row.
+  const { data, error } = await admin
+    .from("students")
+    .update({ status: "archived" })
+    .eq("id", parsed.data)
+    .eq("teacher_id", user.id)
+    .eq("status", "active")
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    return { error: "Не удалось удалить ученика из списка. Попробуйте ещё раз." };
+  }
+  if (!data) {
+    return { error: "Ученик уже удалён из списка или не относится к вашим ученикам." };
+  }
+
+  revalidatePath("/teacher");
+  return { error: null };
+}
+
 export async function inviteStudent(formData: FormData) {
   const parsed = rosterSchema.safeParse({ email: formData.get("email") });
 
@@ -93,7 +132,8 @@ export async function inviteStudent(formData: FormData) {
     return { error: "Введите корректную почту ученика." };
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://linguaplatform.netlify.app";
+  let siteUrl: string;
+  try { siteUrl = getPublicSiteUrl(); } catch { return { error: "Укажите публичный HTTPS-адрес сайта в переменной SITE_URL.", link: null }; }
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!siteUrl || !serviceRoleKey) {
     return { error: "Приглашения пока не настроены." };
@@ -132,7 +172,8 @@ export async function createStudentInviteLink(formData: FormData) {
     return { error: "Введите корректную почту ученика.", link: null };
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://linguaplatform.netlify.app";
+  let siteUrl: string;
+  try { siteUrl = getPublicSiteUrl(); } catch { return { error: "Укажите публичный HTTPS-адрес сайта в переменной SITE_URL.", link: null }; }
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!siteUrl || !serviceRoleKey) {
     return { error: "Создание ссылок пока не настроено.", link: null };
@@ -155,7 +196,7 @@ export async function createStudentInviteLink(formData: FormData) {
     options: { redirectTo },
   });
 
-  if (inviteError || !data.properties.action_link) {
+  if (inviteError || !data.properties?.hashed_token) {
     return { error: "Не удалось создать ссылку. Возможно, у ученика уже есть аккаунт.", link: null };
   }
 
@@ -164,8 +205,11 @@ export async function createStudentInviteLink(formData: FormData) {
     return { error: "Ссылка создана, но ученика не удалось добавить в список.", link: null };
   }
 
+  const link = new URL("/auth/callback", siteUrl);
+  link.searchParams.set("token_hash", data.properties.hashed_token);
+  link.searchParams.set("type", "invite");
   revalidatePath("/teacher");
-  return { error: null, link: data.properties.action_link };
+  return { error: null, link: link.toString() };
 }
 
 export async function createAssignment(formData: FormData) {
@@ -186,6 +230,8 @@ export async function createAssignment(formData: FormData) {
   }
 
   const { supabase, user } = await getTeacherClient();
+  const uploaded = await resolveUploadedFile(formData, supabase, "study-materials", parsed.data.studentId);
+  if (uploaded.error) return { error: uploaded.error };
   const { data: assignment, error } = await supabase
     .from("homework_assignments")
     .insert({
@@ -202,6 +248,10 @@ export async function createAssignment(formData: FormData) {
     return { error: "Не удалось создать задание." };
   }
 
+  if (uploaded.file) {
+    const { error: assetError } = await supabase.from("file_assets").insert({ ...fileAssetValues(uploaded.file, user.id), assignment_id: assignment.id });
+    if (assetError) return { error: "Задание создано, но прикрепить файл не удалось. Загрузите его в раздел материалов." };
+  }
   if (file && file.size > 0) {
     const safeName = file.name.replace(/[^\p{L}\p{N}._-]/gu, "_").slice(-120) || "assignment";
     const objectPath = `${parsed.data.studentId}/${assignment.id}/${crypto.randomUUID()}-${safeName}`;
@@ -343,11 +393,20 @@ export async function uploadStudyMaterial(formData: FormData) {
   const attachment = formData.get("attachment");
   const file = typeof attachment === "string" ? null : attachment;
 
-  if (!studentId.success || !file || file.size === 0 || !acceptedMaterialTypes.has(file.type) || file.size > 52_428_800) {
+  if (!studentId.success) return { error: "Выберите ученика." };
+  const { supabase, user } = await getTeacherClient();
+  const uploaded = await resolveUploadedFile(formData, supabase, "study-materials", studentId.data);
+  if (uploaded.error) return { error: uploaded.error };
+  if (uploaded.file) {
+    const { error } = await supabase.from("file_assets").insert(fileAssetValues(uploaded.file, user.id));
+    if (error) return { error: "Не удалось сохранить материал. Попробуйте загрузить его ещё раз." };
+    revalidatePath("/teacher");
+    revalidatePath("/student");
+    return { error: null };
+  }
+  if (!file || file.size === 0 || !acceptedMaterialTypes.has(file.type) || file.size > 52_428_800) {
     return { error: "Выберите поддерживаемый файл до 50 МБ." };
   }
-
-  const { supabase, user } = await getTeacherClient();
   const safeName = file.name.replace(/[^\p{L}\p{N}._-]/gu, "_").slice(-120) || "material";
   const objectPath = `${studentId.data}/${crypto.randomUUID()}-${safeName}`;
   const { error: uploadError } = await supabase.storage

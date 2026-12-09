@@ -1,6 +1,8 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, Suspense, useState } from "react";
+import Icon from "@/components/icon";
+import AuthHint from "@/components/auth-hint";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -23,7 +25,7 @@ export default function Home() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: String(formData.get("email")),
+          email: String(formData.get("email")).trim(),
           password: String(formData.get("password")),
         }),
         signal: AbortSignal.timeout(15_000),
@@ -69,7 +71,7 @@ export default function Home() {
         <Link className="brand brand-light" href="/"><span className="brand-mark">L</span><span>Lingua<span className="brand-dot">.</span></span></Link>
         <div className="auth-intro-copy">
           <p className="eyebrow-light"><span /> Личный кабинет</p>
-          <h1>Учиться<br />в своём <em>ритме.</em></h1>
+          <h1>Учиться<br /> в своём <em>ритме.</em></h1>
           <p>Все занятия, материалы, задания и общение с преподавателем — в одном спокойном пространстве.</p>
         </div>
         <div className="intro-orbit orbit-one" />
@@ -80,7 +82,7 @@ export default function Home() {
 
       <section className="auth-panel">
         <div className="auth-panel-inner">
-          <div className="auth-language">RU <span>/</span> EN</div>
+          <Suspense><AuthHint /></Suspense>
           {isResetMode ? (
             <>
               <p className="eyebrow">Восстановление доступа</p>
@@ -97,16 +99,15 @@ export default function Home() {
             <>
               <p className="eyebrow">Добро пожаловать</p>
               <h2>Войти в кабинет</h2>
-              <p className="auth-description">Введите данные, которые прислал вам преподаватель. Роль учётной записи определяет система.</p>
+              <p className="auth-description">Заходите в свой кабинет, чтобы продолжить занятия. Доступ выдаёт преподаватель.</p>
               <form onSubmit={handleSubmit} className="login-form">
                 <label>Электронная почта<input autoComplete="email" name="email" placeholder="example@mail.ru" type="email" required /></label>
                 <label>Пароль<span className="password-field"><input autoComplete="current-password" name="password" placeholder="Введите пароль" type={showPassword ? "text" : "password"} required /><button aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"} onClick={() => setShowPassword(!showPassword)} type="button">{showPassword ? "Скрыть" : "Показать"}</button></span></label>
-                <div className="form-row"><span className="remember">Защищённый вход</span><button className="plain-button" onClick={() => setIsResetMode(true)} type="button">Не помню пароль</button></div>
+                <div className="form-row"><span className="remember"><Icon name="lock" width="14" height="14" />Защищённый вход</span><button className="plain-button" onClick={() => setIsResetMode(true)} type="button">Не помню пароль</button></div>
                 <button className="primary-button login-button" disabled={isSubmitting} type="submit">{isSubmitting ? "Входим..." : <>Войти в кабинет <span>→</span></>}</button>
                 {loginError && <p className="auth-error" role="alert">{loginError}</p>}
               </form>
               <p className="auth-help">Нет доступа? Напишите своему преподавателю — он создаст учётную запись.</p>
-              <p className="demo-notice">Роль аккаунта определяется на сервере и не выбирается в форме.</p>
             </>
           )}
         </div>

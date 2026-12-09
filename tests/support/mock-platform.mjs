@@ -1,0 +1,99 @@
+import http from "node:http";
+import { randomUUID } from "node:crypto";
+
+export const ids = {
+  teacher: "11111111-1111-4111-8111-111111111111", student: "22222222-2222-4222-8222-222222222222",
+  second: "33333333-3333-4333-8333-333333333333", task: "44444444-4444-4444-8444-444444444444",
+  chat: "55555555-5555-4555-8555-555555555555", submission: "66666666-6666-4666-8666-666666666666",
+};
+export function startMock(port = 3298) {
+  let tables, uploaded;
+  let failure = "";
+  const mutations = [];
+  function reset(empty = false) {
+    const future = new Date(Date.now() + 4 * 86_400_000).toISOString();
+    const later = new Date(Date.now() + 4 * 86_400_000 + 3_600_000).toISOString();
+    tables = {
+      profiles: [{ id: ids.teacher, role: "teacher", full_name: "Элина Файзуллина" }, { id: ids.student, role: "student", full_name: "Александра Константинопольская" }, { id: ids.second, role: "student", full_name: "ОченьДлинноеИмяБезПробеловДляПроверкиПереносов" }],
+      students: empty ? [] : [{ id: ids.student, teacher_id: ids.teacher, status: "active" }, { id: ids.second, teacher_id: ids.teacher, status: "active" }],
+      lessons: empty ? [] : [{ id: randomUUID(), student_id: ids.student, teacher_id: ids.teacher, title: "Разговорная практика — путешествия и новые знакомства", notes: "Обсудим впечатления и повторим сложные слова.", starts_at: future, ends_at: later, state: "scheduled", zoom_url: "https://example.test/lesson" }],
+      homework_assignments: empty ? [] : [{ id: ids.task, student_id: ids.student, teacher_id: ids.teacher, title: "Present Perfect — практика и работа над произношением", instructions: "Прочитайте текст и запишите ответ.\n" + "LongWord".repeat(30), due_at: future, created_at: future }],
+      homework_submissions: empty ? [] : [{ id: ids.submission, assignment_id: ids.task, student_id: ids.student, state: "submitted", body: "I have finished my homework.\nСпасибо за интересное задание!" }],
+      conversations: empty ? [] : [{ id: ids.chat, student_id: ids.student, teacher_id: ids.teacher }],
+      messages: empty ? [] : [{ id: randomUUID(), conversation_id: ids.chat, sender_id: ids.teacher, body: "Добро пожаловать! Здесь можно задать вопросы по занятиям.", created_at: new Date().toISOString() }, { id: randomUUID(), conversation_id: ids.chat, sender_id: ids.student, body: "Спасибо! " + "VeryLongMessage".repeat(18), created_at: new Date().toISOString() }],
+      file_assets: empty ? [] : [{ id: randomUUID(), student_id: ids.student, assignment_id: null, submission_id: null, bucket: "study-materials", object_path: `${ids.student}/material.pdf`, original_name: "УчебныйМатериалСОченьДлиннымНазваниемБезПробеловДляПроверкиМобильнойВерсии.pdf", mime_type: "application/pdf", byte_size: 500 }, { id: randomUUID(), student_id: ids.student, assignment_id: ids.task, submission_id: ids.submission, bucket: "homework-submissions", object_path: `${ids.student}/homework.pdf`, original_name: "Моя домашняя работа.pdf", mime_type: "application/pdf", byte_size: 500 }],
+    };
+    uploaded = new Map(); failure = ""; mutations.length = 0;
+  }
+  reset();
+  const user = id => ({ id, aud: "authenticated", role: "authenticated", email: id === ids.teacher ? "teacher@example.test" : "student@example.test", app_metadata: { provider: "email", providers: ["email"] }, user_metadata: {}, created_at: new Date().toISOString() });
+  const jwt = id => `${Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url")}.${Buffer.from(JSON.stringify({ sub: id, aud: "authenticated", role: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url")}.fixture`;
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, `http://127.0.0.1:${port}`);
+    res.setHeader("Access-Control-Allow-Origin", "http://127.0.0.1:3297");
+    res.setHeader("Access-Control-Allow-Headers", "*"); res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    if (req.method === "OPTIONS") { res.writeHead(204); res.end(); return; }
+    const chunks = []; for await (const chunk of req) chunks.push(chunk);
+    const raw = Buffer.concat(chunks);
+    let body = {};
+    if (req.headers["content-type"]?.includes("application/json") && raw.length) body = JSON.parse(raw.toString());
+    const reply = (data, status = 200) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
+    let authId = ids.teacher;
+    try { authId = JSON.parse(Buffer.from(req.headers.authorization?.split(".")[1] ?? "", "base64url").toString()).sub ?? ids.teacher; } catch {}
+    if (url.pathname === "/__test/reset") { reset(Boolean(body.empty)); return reply({ ok: true }); }
+    if (url.pathname === "/__test/fail") { failure = body.table; return reply({ ok: true }); }
+    if (url.pathname === "/__test/state") return reply({ tables, mutations });
+    if (url.pathname === "/auth/v1/user") return reply(user(authId));
+    if (url.pathname === "/auth/v1/token") {
+      if (body.password === "wrong-password") return reply({ error: "invalid_grant", error_description: "Invalid login credentials" }, 400);
+      const id = body.email?.startsWith("student") ? ids.student : ids.teacher;
+      return reply({ access_token: jwt(id), refresh_token: "fixture-refresh", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: user(id) });
+    }
+    if (url.pathname === "/auth/v1/logout" || url.pathname === "/auth/v1/recover") return reply({});
+    if (url.pathname === "/auth/v1/admin/generate_link") return reply({ ...user(ids.second), action_link: "https://example.test/verify", hashed_token: "fixture-hash", verification_type: "invite", redirect_to: body.redirect_to });
+    if (url.pathname === "/auth/v1/verify") return reply({ access_token: jwt(ids.second), refresh_token: "fixture-refresh", token_type: "bearer", expires_in: 3600, user: user(ids.second) });
+    if (url.pathname.startsWith("/storage/v1/")) {
+      const base = `/storage/v1/object/upload/sign/`;
+      if (url.pathname.startsWith(base)) {
+        const objectPath = decodeURIComponent(url.pathname.slice(base.length));
+        if (req.method === "POST") return reply({ url: `/object/upload/sign/${objectPath}?token=fixture-token` });
+        // Decode the browser's multipart upload using the web Request parser.
+        const multipart = await new Request("http://fixture", { method: "POST", headers: { "Content-Type": req.headers["content-type"] }, body: raw }).formData();
+        const file = [...multipart.values()].find(value => value instanceof File);
+        uploaded.set(objectPath, { size: file.size, content_type: file.type });
+        mutations.push({ table: "storage", size: file.size });
+        return reply({ Key: objectPath });
+      }
+      if (url.pathname.startsWith("/storage/v1/object/info/")) return reply(uploaded.get(decodeURIComponent(url.pathname.slice("/storage/v1/object/info/".length))) ?? { size: 500, content_type: "application/pdf" });
+      if (url.pathname.startsWith("/storage/v1/object/sign/")) return reply(body.paths.map(path => ({ path, signedURL: `/object/sign/file?token=fixture`, error: null })));
+      return reply({ ok: true });
+    }
+    if (url.pathname === "/rest/v1/rpc/add_student_to_roster") {
+      const id = body.target_email?.startsWith("student") ? ids.student : ids.second;
+      const student = tables.students.find(item => item.id === id);
+      if (student) student.status = "active"; else tables.students.push({ id, teacher_id: ids.teacher, status: "active" });
+      mutations.push({ table: "roster" }); return reply({ id });
+    }
+    if (url.pathname === "/rest/v1/rpc/cancel_lesson") {
+      const lesson = tables.lessons.find(item => item.id === body.target_lesson_id); lesson.state = "cancelled";
+      mutations.push({ table: "lessons" }); return reply(lesson);
+    }
+    if (url.pathname.startsWith("/rest/v1/")) {
+      const table = url.pathname.split("/").at(-1);
+      if (!tables[table]) return reply({ message: `Unknown table ${table}` }, 500);
+      if (failure === table) { failure = ""; return reply({ message: "Simulated failure" }, 503); }
+      let rows = tables[table].filter(row => [...url.searchParams].every(([key, value]) => value.startsWith("eq.") ? String(row[key]) === value.slice(3) : value.startsWith("in.") ? value.slice(4, -1).split(",").includes(String(row[key])) : true));
+      if (req.method === "POST") {
+        const row = { id: randomUUID(), state: table === "homework_submissions" ? "submitted" : "scheduled", created_at: new Date().toISOString(), ...body };
+        tables[table].push(row); rows = [row]; mutations.push({ table, bodyBytes: raw.length });
+      }
+      if (req.method === "PATCH") { rows.forEach(row => Object.assign(row, body)); mutations.push({ table, bodyBytes: raw.length }); }
+      const order = url.searchParams.get("order");
+      if (order) { const [field, direction] = order.split("."); rows = [...rows].sort((a, b) => String(a[field] ?? "").localeCompare(String(b[field] ?? "")) * (direction === "desc" ? -1 : 1)); }
+      if (url.searchParams.has("limit")) rows = rows.slice(0, Number(url.searchParams.get("limit")));
+      return reply(req.headers.accept?.includes("application/vnd.pgrst.object+json") ? rows[0] ?? null : rows);
+    }
+    return reply({ message: `Unknown endpoint ${url.pathname}` }, 500);
+  });
+  return new Promise(resolve => server.listen(port, "127.0.0.1", () => resolve(server)));
+}

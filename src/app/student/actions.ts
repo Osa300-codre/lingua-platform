@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { fileAssetValues, resolveUploadedFile } from "@/lib/supabase/uploads";
 
 const messageSchema = z.object({
   conversationId: z.string().uuid(),
@@ -104,11 +105,12 @@ export async function submitHomework(formData: FormData) {
     return { error: "Файл должен быть поддерживаемого формата и не больше 50 МБ." };
   }
 
-  if (!parsed.data.body && (!file || file.size === 0)) {
+  const { supabase, user } = await getAuthenticatedClient();
+  const uploaded = await resolveUploadedFile(formData, supabase, "homework-submissions", user.id);
+  if (uploaded.error) return { error: uploaded.error };
+  if (!parsed.data.body && !uploaded.file && (!file || file.size === 0)) {
     return { error: "Добавьте ответ или прикрепите файл." };
   }
-
-  const { supabase, user } = await getAuthenticatedClient();
   const { data: existingSubmission } = await supabase
     .from("homework_submissions")
     .select("id")
@@ -130,6 +132,10 @@ export async function submitHomework(formData: FormData) {
 
   if (submissionError || !submission) {
     return { error: "Не удалось сохранить работу." };
+  }
+  if (uploaded.file) {
+    const { error: assetError } = await supabase.from("file_assets").insert({ ...fileAssetValues(uploaded.file, user.id), assignment_id: parsed.data.assignmentId, submission_id: submission.id });
+    if (assetError) return { error: "Ответ сохранён, но прикрепить файл не удалось. Выберите файл и отправьте ответ повторно." };
   }
 
   if (file && file.size > 0) {

@@ -1,8 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
-export const instant = false;
-
 export default async function StudentLayout({ children }: LayoutProps<"/student">) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();

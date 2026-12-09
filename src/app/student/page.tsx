@@ -2,8 +2,6 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import StudentDashboard, { type StudentDashboardData } from "./student-dashboard";
 
-export const instant = false;
-
 export default async function StudentPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();

@@ -26,7 +26,7 @@ npm run dev
 
 Для URL и публичного ключа поддерживаются также существующие переменные `NEXT_PUBLIC_SUPABASE_URL` и `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Никогда не создавайте переменную `NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY`.
 
-На Netlify адрес определяется в порядке `SITE_URL` → `URL` → `NEXT_PUBLIC_SITE_URL`. В production адреса localhost, loopback и HTTP отвергаются: приглашения и восстановление пароля не должны вести на компьютер разработчика.
+На Netlify адрес определяется в порядке `SITE_URL` → `URL` → `NEXT_PUBLIC_SITE_URL`, на Vercel — `SITE_URL` → `VERCEL_PROJECT_PRODUCTION_URL` → `NEXT_PUBLIC_SITE_URL` → `VERCEL_URL`. В production адреса localhost, loopback и HTTP отвергаются: приглашения и восстановление пароля не должны вести на компьютер разработчика.
 
 В Supabase → Authentication → URL Configuration:
 
@@ -89,5 +89,13 @@ npm run test:browser
 ## Публикация
 
 Проект использует Next.js App Router; для кабинетов и Server Actions необходим совместимый серверный runtime, а не только статический хостинг. На Netlify используется интеграция Next.js. Перед production deploy проверьте переменные окружения и разрешённые redirect URL в Supabase.
+
+### Vercel
+
+1. Импортируйте репозиторий на vercel.com: Framework Preset определится как Next.js, команды сборки менять не нужно.
+2. В Project → Settings → Environment Variables добавьте `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` для Production и Preview. Публичные `NEXT_PUBLIC_*` нужны, только если не заданы серверные аналоги.
+3. `SITE_URL` можно не задавать: на Vercel адрес берётся из `VERCEL_PROJECT_PRODUCTION_URL`. Если задаёте вручную — это HTTPS-адрес без `/auth/callback`.
+4. В Supabase → Authentication → URL Configuration укажите новый Site URL и Redirect URLs (тот же адрес с `/auth/callback`).
+5. После смены домена старые сессии и ссылки-приглашения не переносятся: войдите заново и создайте новые приглашения.
 
 Локальная проверка с mock-сервером не заменяет контрольный вход, создание приглашения и проверку загрузки файла на опубликованном сайте. Реальные действия выполняйте с отдельным тестовым учеником и разрешения владельца.

@@ -21,8 +21,8 @@ export function Notice({ feedback, onDismiss }: { feedback: Feedback; onDismiss:
   if (!feedback) return null;
   return <div className={`notice notice-${feedback.kind}`} role={feedback.kind === "error" ? "alert" : "status"}><Icon name={feedback.kind === "error" ? "alert" : feedback.kind === "success" ? "check" : "help"} /><p>{feedback.text}</p><button aria-label="Закрыть уведомление" className="icon-button" onClick={onDismiss} type="button"><Icon name="close" width="17" height="17" /></button></div>;
 }
-export function FileLinks({ files }: { files: FileLink[] }) {
-  return <div className="file-list">{files.map(file => <div className="file-item" key={file.id}><span className="file-icon"><Icon name="file" /></span><div>{file.url ? <a href={file.url} rel="noreferrer" target="_blank">{file.name}<Icon name="external" width="14" height="14" /></a> : <span>{file.name}</span>}<small>{file.url ? (file.mimeType.startsWith("video/") ? "Видео · открыть" : file.mimeType.startsWith("audio/") ? "Аудио · открыть" : file.mimeType.startsWith("image/") ? "Изображение · открыть" : "Документ · открыть") : "Ссылка недоступна. Обновите страницу."}</small></div></div>)}</div>;
+export function FileLinks({ files, actions }: { files: FileLink[]; actions?: (file: FileLink) => ReactNode }) {
+  return <div className="file-list">{files.map(file => <div className="file-item" key={file.id}><span className="file-icon"><Icon name="file" /></span><div>{file.url ? <a href={file.url} rel="noreferrer" target="_blank">{file.name}<Icon name="external" width="14" height="14" /></a> : <span>{file.name}</span>}<small>{file.url ? (file.mimeType.startsWith("video/") ? "Видео · открыть" : file.mimeType.startsWith("audio/") ? "Аудио · открыть" : file.mimeType.startsWith("image/") ? "Изображение · открыть" : "Документ · открыть") : "Ссылка недоступна. Обновите страницу."}</small>{actions && <div className="file-actions">{actions(file)}</div>}</div></div>)}</div>;
 }
 export function UploadField({ accept, required = false, disabled = false, label = "Прикрепить файл" }: { accept: string; required?: boolean; disabled?: boolean; label?: string }) {
   const id = useId();

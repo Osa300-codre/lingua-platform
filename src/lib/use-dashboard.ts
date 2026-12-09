@@ -17,7 +17,7 @@ export function useDashboardActions() {
   const [pendingAction, setPendingAction] = useState("");
   const [feedback, setFeedback] = useState<Feedback>(null);
   const inFlight = useRef(false);
-  const runAction = useCallback(async <T extends { error: string | null }>(name: string, action: () => Promise<T>, success?: string): Promise<T | null> => {
+  const runAction = useCallback(async <T extends { error: string | null; warning?: string }>(name: string, action: () => Promise<T>, success?: string): Promise<T | null> => {
     if (inFlight.current) return null;
     if (!navigator.onLine) {
       setFeedback({ kind: "error", text: "Нет подключения к интернету. Проверьте сеть и повторите действие." });
@@ -32,7 +32,8 @@ export function useDashboardActions() {
         setFeedback({ kind: "error", text: result.error });
         return null;
       }
-      if (success) setFeedback({ kind: "success", text: success });
+      if (result.warning) setFeedback({ kind: "info", text: [success, result.warning].filter(Boolean).join(" ") });
+      else if (success) setFeedback({ kind: "success", text: success });
       router.refresh();
       return result;
     } catch {

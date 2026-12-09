@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./experience.css";
 
 :root { --ink: #20263e; --muted: #626b7c; --paper: #f7f6f2; --surface: #fffefa; --navy: #28345c; --navy-dark: #1d2749; --accent: #c34b35; --orange: #f17c5f; --line: #e6e7e5; --soft: #f0f2f6; --mint: #e5f3ee; --yellow: #f9e5a6; --radius: 20px; --shadow: 0 4px 24px rgb(33 42 66 / 4%); }
 * { box-sizing: border-box; }
@@ -200,6 +201,10 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .file-item { display: flex; min-width: 0; align-items: center; gap: 11px; border: 1px solid var(--line); border-radius: 11px; padding: 13px; background: #fff; }
 .file-icon { display: grid; width: 36px; height: 39px; flex: 0 0 auto; place-items: center; border-radius: 9px; background: #f0f2f6; color: #647595; }
 .file-item > div { min-width: 0; }
+.file-actions { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 6px; }
+.file-actions .text-button, .content-controls .text-button { padding: 8px; font-size: 12px; }
+.content-controls { margin-bottom: 10px; gap: 2px; }
+.content-delete { color: #a43c2e; }
 .file-item a, .file-item div > span { font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
 .file-item a svg { margin-left: 5px; }
 .file-item small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }

@@ -9,6 +9,8 @@ import { useDashboardActions, useLiveRefresh, useLocalTimeZone } from "@/lib/use
 import { formatDate as dateInZone, formatTime as timeInZone, isFuture, MATERIAL_ACCEPT, validateAttachment } from "@/lib/presentation";
 import { CityPhoto, LearningSetupNotice, PaymentPanel, ProgressPanel, ResourceLinksPanel, VocabularyPanel } from "@/components/learning-panels";
 import { type LearningData, packageBalance } from "@/lib/learning";
+import { deleteAssignment, deleteStudyFile, updateAssignment, updateStudyFile } from "./content-actions";
+import { AttentionPanel, FileBrowser, QuickActions, SectionIntro, TaskToolbar, WorkspaceHero, matchesTask, type AttentionItem, type TaskFilter } from "@/components/workspace-experience";
 import { setLessonCompletion } from "./learning-actions";
 import { addStudentToRoster, cancelTeacherLesson, createAssignment, createLesson, createStudentInviteLink, removeStudentFromRoster, reviewHomework, sendTeacherMessage, uploadStudyMaterial } from "./actions";
 
@@ -32,23 +34,28 @@ export default function TeacherDashboard({ data }: { data: TeacherDashboardData 
   const [activeTab, setActiveTab] = useState<TeacherTab>("Обзор");
   const [preferredStudentId, setSelectedStudentId] = useState<string | null>(data.students[0]?.id ?? null);
   const [search, setSearch] = useState("");
+  const [taskQuery, setTaskQuery] = useState("");
+  const [taskFilter, setTaskFilter] = useState<TaskFilter>("all");
   const [isStudentFormOpen, setIsStudentFormOpen] = useState(false);
   const [isTaskFormOpen, setIsTaskFormOpen] = useState(false);
   const [isLessonFormOpen, setIsLessonFormOpen] = useState(false);
   const [isMaterialFormOpen, setIsMaterialFormOpen] = useState(false);
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editingFile, setEditingFile] = useState<(FileLink & { studentId: string }) | null>(null);
   const [inviteLink, setInviteLink] = useState("");
   const [message, setMessage] = useState("");
   const busy = Boolean(pendingAction);
   const selectedStudent = data.students.find(student => student.id === preferredStudentId) ?? data.students[0] ?? null;
   const selectedConversation = data.conversations.find(item => item.studentId === selectedStudent?.id);
   const waitingTasks = data.assignments.filter(task => task.submissionState === "submitted").length;
-  const upcomingLessons = data.lessons.filter(lesson => lesson.state === "scheduled" && isFuture(lesson.endsAt, data.now));
+  const upcomingLessons = data.lessons.filter(lesson => lesson.state === "scheduled" && isFuture(lesson.endsAt, data.now)).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const refresh = useLiveRefresh(activeTab === "Сообщения" || activeTab === "Обзор", busy);
 
-  function selectTab(tab: string) { setActiveTab(tab as TeacherTab); setFeedback(null); if (tab === "Сообщения" || tab === "Обзор") refresh(); }
+  function selectTab(tab: string) { setActiveTab(tab as TeacherTab); setFeedback(null); window.scrollTo({ top: 0, behavior: "instant" }); if (tab === "Сообщения" || tab === "Обзор") refresh(); }
   function selectStudent(id: string) {
     setSelectedStudentId(id); setMessage(""); setFeedback(null);
     setIsTaskFormOpen(false); setIsLessonFormOpen(false); setIsMaterialFormOpen(false);
+    setEditingTaskId(null); setEditingFile(null); setTaskQuery(""); setTaskFilter("all");
   }
   function attachmentValid(form: FormData) {
     const value = form.get("attachment");
@@ -88,6 +95,48 @@ export default function TeacherDashboard({ data }: { data: TeacherDashboardData 
     const form = new FormData(event.currentTarget); form.set("studentId", selectedStudent.id);
     if (!attachmentValid(form)) return;
     if (await runAction("material", () => withUploadedAttachment(form, selectedStudent.id, "study-materials", uploadStudyMaterial), "Материал загружен и доступен ученику.")) setIsMaterialFormOpen(false);
+  }
+  function localDateInput(value: string | null) {
+    if (!value) return "";
+    const date = new Date(value);
+    const pad = (part: number) => String(part).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+  async function handleTaskEdit(event: FormEvent<HTMLFormElement>, task: TeacherDashboardData["assignments"][number]) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    form.set("id", task.id); form.set("studentId", task.studentId);
+    if (!attachmentValid(form)) return;
+    if (form.get("dueAt")) {
+      const date = new Date(String(form.get("dueAt")));
+      if (Number.isNaN(date.getTime())) { setFeedback({ kind: "error", text: "Укажите корректный срок сдачи." }); return; }
+      form.set("dueAt", date.toISOString());
+    }
+    if (await runAction(`edit-task-${task.id}`, () => withUploadedAttachment(form, task.studentId, "study-materials", updateAssignment), "Задание изменено. Ответ ученика сохранён.")) setEditingTaskId(null);
+  }
+  async function removeTask(task: TeacherDashboardData["assignments"][number]) {
+    if (busy || !confirm(`Удалить задание «${task.title}»? Ответ ученика и все файлы этого задания тоже будут удалены. Отменить это действие нельзя.`)) return;
+    const form = new FormData(); form.set("id", task.id); form.set("studentId", task.studentId);
+    if (await runAction(`delete-task-${task.id}`, () => deleteAssignment(form), "Задание удалено.")) { setEditingTaskId(null); setEditingFile(null); }
+  }
+  async function handleFileEdit(event: FormEvent<HTMLFormElement>, file: FileLink & { studentId: string }) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget); form.set("id", file.id); form.set("studentId", file.studentId);
+    if (!attachmentValid(form)) return;
+    if (await runAction(`edit-file-${file.id}`, () => withUploadedAttachment(form, file.studentId, "study-materials", updateStudyFile), "Материал изменён и доступен ученику.")) setEditingFile(null);
+  }
+  async function removeFile(file: FileLink, studentId: string) {
+    if (busy || !confirm(`Удалить материал «${file.name}»? Файл больше не будет доступен ученику. Отменить это действие нельзя.`)) return;
+    const form = new FormData(); form.set("id", file.id); form.set("studentId", studentId);
+    if (await runAction(`delete-file-${file.id}`, () => deleteStudyFile(form), "Материал удалён.")) setEditingFile(null);
+  }
+  function fileControls(file: FileLink, studentId: string) {
+    return <><button aria-label={`Редактировать материал ${file.name}`} className="text-button" disabled={busy} onClick={() => setEditingFile({ ...file, studentId })} type="button">Редактировать</button><button aria-label={`Удалить материал ${file.name}`} className="text-button content-delete" disabled={busy} onClick={() => removeFile(file, studentId)} type="button">{pendingAction === `delete-file-${file.id}` ? "Удаляем…" : "Удалить"}</button></>;
+  }
+  function fileEditForm(files: FileLink[]) {
+    const file = editingFile;
+    if (!file || file.studentId !== selectedStudent?.id || !files.some(item => item.id === file.id)) return null;
+    return <form aria-label="Редактирование материала" className="inline-form" key={file.id} onSubmit={event => handleFileEdit(event, file)}><fieldset disabled={busy}><label className="form-full">Название материала<input defaultValue={file.name} maxLength={255} name="name" required /></label><div className="form-full"><UploadField accept={MATERIAL_ACCEPT} label="Заменить файл (необязательно)" /></div><p className="form-note">Без нового файла изменится только название. При замене сохранится указанное название, а прежний файл будет удалён.</p><div className="button-row"><button className="primary-button" type="submit">{pendingAction === `edit-file-${file.id}` ? "Сохраняем…" : "Сохранить материал"}</button><button className="text-button" onClick={() => setEditingFile(null)} type="button">Отмена</button></div></fieldset></form>;
   }
   async function handleMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!selectedConversation || !message.trim()) return;
@@ -132,10 +181,12 @@ export default function TeacherDashboard({ data }: { data: TeacherDashboardData 
   }
 
   function assignmentPanel() {
-    const tasks = data.assignments.filter(task => task.studentId === selectedStudent?.id);
+    const studentTasks = data.assignments.filter(task => task.studentId === selectedStudent?.id);
+    const tasks = studentTasks.filter(task => matchesTask(task.submissionState, taskFilter) && `${task.title} ${task.instructions}`.toLocaleLowerCase("ru").includes(taskQuery.trim().toLocaleLowerCase("ru")));
     return <section className="panel"><PanelHeading eyebrow={selectedStudent?.name ?? "Практика"} title="Домашние задания" action={selectedStudent && <button aria-expanded={isTaskFormOpen} className="primary-button small" disabled={busy} onClick={() => setIsTaskFormOpen(!isTaskFormOpen)} type="button"><Icon name={isTaskFormOpen ? "close" : "plus"} width="16" height="16" />Новое задание</button>} />
       {isTaskFormOpen && selectedStudent && <form className="inline-form" key={selectedStudent.id} onSubmit={handleTask}><fieldset disabled={busy}><label className="form-full">Название задания<input maxLength={180} minLength={2} name="title" placeholder="Например, Present Perfect — практика" required /></label><label className="form-full">Что нужно сделать<textarea maxLength={10_000} name="instructions" placeholder="Описание задания и рекомендации" rows={3} /></label><label>Срок сдачи <small>Необязательно</small><input name="dueAt" type="datetime-local" /></label><div><UploadField accept={MATERIAL_ACCEPT} label="Материалы к заданию" /></div><p className="form-note">Время указывается в часовом поясе вашего устройства.</p><div className="button-row"><button className="primary-button" disabled={busy} type="submit">{pendingAction === "task" ? "Создаём…" : "Создать задание"}</button><button className="text-button" onClick={() => setIsTaskFormOpen(false)} type="button">Отмена</button></div></fieldset></form>}
-      {!selectedStudent ? <EmptyState icon="users" title="Выберите ученика">Добавьте ученика, чтобы создавать для него задания.</EmptyState> : tasks.length === 0 ? <EmptyState icon="check" title="Пока без заданий">Подготовьте первое задание для этого ученика.</EmptyState> : <div className="task-list">{tasks.map(task => <article className="task-card" key={task.id}><div className="task-summary"><span className={`task-state ${task.submissionState === "reviewed" ? "complete" : ""}`}><Icon name={task.submissionState === "reviewed" ? "check" : "book"} width="13" height="13" /></span><div><strong>{task.title}</strong><small>{task.dueAt ? `Сдать до ${formatDate(task.dueAt)}` : "Без срока"}</small></div><span className={`status-badge ${task.submissionState === "reviewed" ? "done" : task.submissionState === "submitted" ? "review" : ""}`}>{task.submissionState === "reviewed" ? "Проверено" : task.submissionState === "submitted" ? "На проверке" : "В работе"}</span></div><div className="task-details">{task.instructions && <p className="task-description">{task.instructions}</p>}{task.attachments.length > 0 && <FileLinks files={task.attachments} />}{task.submissionId && <div className="submission-preview"><h4>Ответ ученика</h4><p>{task.submissionBody || "Ответ прикреплён файлом."}</p>{task.submissionFiles.length > 0 && <FileLinks files={task.submissionFiles} />}</div>}{task.submissionState === "submitted" && task.submissionId && <button className="subtle-button small" disabled={busy} onClick={() => review(task.submissionId!)} type="button"><Icon name="check" width="16" height="16" />{pendingAction === task.submissionId ? "Сохраняем…" : "Отметить проверенным"}</button>}</div></article>)}</div>}
+      {studentTasks.length > 0 && <TaskToolbar filter={taskFilter} onFilter={setTaskFilter} onQuery={setTaskQuery} query={taskQuery} />}
+      {!selectedStudent ? <EmptyState icon="users" title="Выберите ученика">Добавьте ученика, чтобы создавать для него задания.</EmptyState> : studentTasks.length === 0 ? <EmptyState icon="check" title="Пока без заданий">Подготовьте первое задание для этого ученика.</EmptyState> : tasks.length === 0 ? <EmptyState icon="search" title="Задания не найдены" action={<button className="subtle-button small" onClick={() => { setTaskFilter("all"); setTaskQuery(""); }} type="button">Показать все задания</button>}>Измените запрос или выберите другой статус.</EmptyState> : <div className="task-list">{tasks.map(task => <article className="task-card" key={task.id}><div className="task-summary"><span className={`task-state ${task.submissionState === "reviewed" ? "complete" : ""}`}><Icon name={task.submissionState === "reviewed" ? "check" : "book"} width="13" height="13" /></span><div><strong>{task.title}</strong><small>{task.dueAt ? `Сдать до ${formatDate(task.dueAt)}` : "Без срока"}</small></div><span className={`status-badge ${task.submissionState === "reviewed" ? "done" : task.submissionState === "submitted" ? "review" : ""}`}>{task.submissionState === "reviewed" ? "Проверено" : task.submissionState === "submitted" ? "На проверке" : "В работе"}</span></div><div className="task-details"><div className="button-row content-controls"><button aria-expanded={editingTaskId === task.id} aria-label={`Редактировать задание ${task.title}`} className="text-button" disabled={busy} onClick={() => setEditingTaskId(editingTaskId === task.id ? null : task.id)} type="button">Редактировать</button><button aria-label={`Удалить задание ${task.title}`} className="text-button content-delete" disabled={busy} onClick={() => removeTask(task)} type="button">{pendingAction === `delete-task-${task.id}` ? "Удаляем…" : "Удалить"}</button></div>{editingTaskId === task.id ? <form aria-label="Редактирование задания" className="inline-form" key={task.id} onSubmit={event => handleTaskEdit(event, task)}><fieldset disabled={busy}><label className="form-full">Название задания<input defaultValue={task.title} maxLength={180} minLength={2} name="title" required /></label><label className="form-full">Что нужно сделать<textarea defaultValue={task.instructions} maxLength={10_000} name="instructions" rows={3} /></label><label>Срок сдачи <small>Необязательно</small><input defaultValue={localDateInput(task.dueAt)} name="dueAt" type="datetime-local" /></label><div><UploadField accept={MATERIAL_ACCEPT} label="Добавить файл к заданию" /></div><p className="form-note">Время — по вашему устройству. Существующие вложения и ответ ученика сохранятся.</p><div className="button-row"><button className="primary-button" type="submit">{pendingAction === `edit-task-${task.id}` ? "Сохраняем…" : "Сохранить задание"}</button><button className="text-button" onClick={() => setEditingTaskId(null)} type="button">Отмена</button></div></fieldset></form> : task.instructions && <p className="task-description">{task.instructions}</p>}{task.attachments.length > 0 && <FileLinks actions={file => fileControls(file, task.studentId)} files={task.attachments} />}{fileEditForm(task.attachments)}{task.submissionId && <div className="submission-preview"><h4>Ответ ученика</h4><p>{task.submissionBody || "Ответ прикреплён файлом."}</p>{task.submissionFiles.length > 0 && <FileLinks files={task.submissionFiles} />}</div>}{task.submissionState === "submitted" && task.submissionId && <button className="subtle-button small" disabled={busy} onClick={() => review(task.submissionId!)} type="button"><Icon name="check" width="16" height="16" />{pendingAction === task.submissionId ? "Сохраняем…" : "Отметить проверенным"}</button>}</div></article>)}</div>}
     </section>;
   }
 
@@ -153,7 +204,8 @@ export default function TeacherDashboard({ data }: { data: TeacherDashboardData 
     const files = data.materials.filter(file => file.studentId === selectedStudent?.id);
     return <section className="panel"><PanelHeading eyebrow={selectedStudent?.name ?? "Библиотека"} title="Учебные материалы" action={selectedStudent && <button aria-expanded={isMaterialFormOpen} className="primary-button small" disabled={busy} onClick={() => setIsMaterialFormOpen(!isMaterialFormOpen)} type="button"><Icon name="upload" width="16" height="16" />Загрузить</button>} />
       {isMaterialFormOpen && selectedStudent && <form className="inline-form" key={selectedStudent.id} onSubmit={handleMaterial}><fieldset disabled={busy}><div className="form-full"><UploadField accept={MATERIAL_ACCEPT} label="Выбрать учебный материал" required /></div><p className="form-note">PDF, DOCX, изображения или видео. Файл увидит только этот ученик.</p><div className="button-row"><button className="primary-button" disabled={busy} type="submit">{pendingAction === "material" ? "Загружаем…" : "Загрузить материал"}</button><button className="text-button" onClick={() => setIsMaterialFormOpen(false)} type="button">Отмена</button></div></fieldset></form>}
-      {files.length > 0 ? <FileLinks files={files} /> : <EmptyState icon="file" title={selectedStudent ? "Всё нужное для занятий" : "Выберите ученика"}>Загруженные материалы будут доступны ученику в его кабинете.</EmptyState>}
+      {fileEditForm(files)}
+      {files.length > 0 ? <FileBrowser actions={file => fileControls(file, selectedStudent!.id)} files={files} key={selectedStudent?.id} /> : <EmptyState icon="file" title={selectedStudent ? "Всё нужное для занятий" : "Выберите ученика"}>Загруженные материалы будут доступны ученику в его кабинете.</EmptyState>}
     </section>;
   }
 
@@ -161,18 +213,35 @@ export default function TeacherDashboard({ data }: { data: TeacherDashboardData 
     return <ChatPanel available={Boolean(selectedConversation)} compact={compact} disabled={busy} messages={data.messages.filter(item => item.conversationId === selectedConversation?.id)} onChange={setMessage} onSubmit={handleMessage} title={selectedStudent ? `Чат · ${compact ? selectedStudent.name.split(" ")[0] : selectedStudent.name}` : "Сообщения"} value={message} />;
   }
 
+  function openStudentArea(studentId: string, tab: TeacherTab) { selectStudent(studentId); selectTab(tab); }
+  const awaitingLessons = data.lessons.filter(lesson => lesson.state === "scheduled" && !isFuture(lesson.endsAt, data.now));
+  const attention: AttentionItem[] = [
+    ...data.assignments.filter(task => task.submissionState === "submitted").slice(0, 3).map(task => ({ id: `task-${task.id}`, title: task.title, detail: data.students.find(student => student.id === task.studentId)?.name ?? "Ученик", label: "Ответ ждёт вашей проверки", icon: "book" as const, onClick: () => { openStudentArea(task.studentId, "Ученики"); setTaskFilter("submitted"); } })),
+    ...awaitingLessons.slice(0, 2).map(lesson => ({ id: `lesson-${lesson.id}`, title: lesson.title, detail: `${data.students.find(student => student.id === lesson.studentId)?.name ?? "Ученик"} · ${formatDate(lesson.startsAt)}`, label: "Подтвердите проведение урока", icon: "calendar" as const, onClick: () => openStudentArea(lesson.studentId, "Расписание") })),
+    ...data.students.filter(student => { const packages = data.learning.packages.filter(item => item.student_id === student.id); return data.learning.ready && packages.length > 0 && packageBalance(packages).remaining <= 1; }).slice(0, 2).map(student => ({ id: `balance-${student.id}`, title: student.name, detail: `Осталось уроков: ${packageBalance(data.learning.packages.filter(item => item.student_id === student.id)).remaining}`, label: "Пора обсудить следующий пакет", icon: "file" as const, onClick: () => openStudentArea(student.id, "Оплата") })),
+  ];
+  const descriptions: Partial<Record<TeacherTab, [string, string]>> = {
+    Ученики: ["У каждого — свой путь", "Выберите ученика: его задания, ответы и файлы собраны рядом."],
+    Расписание: ["Планируйте без суеты", "Назначайте встречи и подтверждайте проведённые уроки. Время — по вашему устройству."],
+    Материалы: ["Всё для хорошего занятия", "Файлы, полезные ссылки и личный словарь выбранного ученика."],
+    Прогресс: ["Замечайте каждый шаг", "Обновляйте уровень и навыки, сохраняйте оценки и давайте понятную обратную связь."],
+    Оплата: ["Прозрачный учёт занятий", "Добавляйте оплаты и следите за остатком. Один подтверждённый урок — одно списание."],
+    Сообщения: ["Всегда на одной волне", "Личный диалог с выбранным учеником. Новые сообщения появляются автоматически."],
+  };
+  const sectionDescription = descriptions[activeTab];
   const navigation: Array<{ name: TeacherTab; icon: IconName; count?: number }> = [
     { name: "Обзор", icon: "home" }, { name: "Ученики", icon: "users", count: data.students.length },
     { name: "Расписание", icon: "calendar", count: upcomingLessons.length }, { name: "Материалы", icon: "book" }, { name: "Прогресс", icon: "check" }, { name: "Оплата", icon: "file" }, { name: "Сообщения", icon: "chat" },
   ];
-  return <DashboardShell activeTab={activeTab} name={data.profileName} navigation={navigation} onHelp={() => setFeedback({ kind: "info", text: "Выберите ученика, затем создайте задание, назначьте занятие или загрузите материалы. Для приглашения используйте кнопку вверху. Удаление из списка не стирает учебные данные." })} onNavigate={selectTab} role="teacher" action={<button aria-expanded={isStudentFormOpen} aria-label="Пригласить ученика" className="primary-button add-student" disabled={busy} onClick={() => { setIsStudentFormOpen(!isStudentFormOpen); setFeedback(null); }} type="button"><Icon name={isStudentFormOpen ? "close" : "plus"} /><span className="button-label">Пригласить ученика</span></button>}>
+  return <DashboardShell activeTab={activeTab} name={data.profileName} navigation={navigation} onNavigate={selectTab} role="teacher" action={<button aria-expanded={isStudentFormOpen} aria-label="Пригласить ученика" className="primary-button add-student" disabled={busy} onClick={() => { setIsStudentFormOpen(!isStudentFormOpen); setFeedback(null); }} type="button"><Icon name={isStudentFormOpen ? "close" : "plus"} /><span className="button-label">Пригласить ученика</span></button>}>
     <Notice feedback={feedback} onDismiss={() => setFeedback(null)} />
     {!data.learning.ready && <LearningSetupNotice />}
     {isStudentFormOpen && <section className="panel invite-panel"><PanelHeading eyebrow="Ваш класс" title="Пригласить ученика" action={<button aria-label="Закрыть приглашение" className="icon-button" onClick={() => setIsStudentFormOpen(false)} type="button"><Icon name="close" /></button>} /><form className="inline-form" onSubmit={handleStudent}><fieldset disabled={busy}><label className="form-full">Электронная почта ученика<input autoComplete="email" autoFocus maxLength={320} name="email" placeholder="student@example.com" required type="email" /></label><p className="form-note">Новому ученику создайте личную ссылку. Для зарегистрированного ученика она восстановит доступ. «Добавить существующий» добавляет в список без новой ссылки.</p><div className="button-row"><button className="primary-button" disabled={busy} name="mode" type="submit" value="link">{pendingAction === "student" ? "Подождите…" : "Создать ссылку"}</button><button className="subtle-button" disabled={busy} name="mode" type="submit" value="existing">Добавить существующий</button></div></fieldset></form>{inviteLink && <div className="invite-link"><p>Одноразовая ссылка готова. Отправьте её только этому ученику.</p><textarea aria-label="Ссылка для приглашения" onFocus={event => event.currentTarget.select()} readOnly value={inviteLink} /><button className="subtle-button small" onClick={copyLink} type="button"><Icon name="copy" width="16" height="16" />Скопировать ссылку</button></div>}</section>}
-    {activeTab === "Обзор" && <div className="page-intro"><div><h2>Добрый день, {data.profileName.split(" ")[0]}</h2><p>Всё для ваших занятий — в одном месте.</p></div></div>}
+    {activeTab === "Обзор" && <div className="page-intro"><div><p className="section-label">Ваш день в Lingua</p><h2>Рады видеть вас, {data.profileName.split(" ")[0]}</h2><p>Главное — перед глазами. Остальное — в пару нажатий.</p></div><time className="today-pill" dateTime={data.now}>{new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", timeZone }).format(new Date(data.now))}</time></div>}
+    {sectionDescription && <SectionIntro title={sectionDescription[0]}>{sectionDescription[1]}</SectionIntro>}
     <div className="dashboard-grid">
       <div className="content-main">
-        {activeTab === "Обзор" && <><section className="welcome-card"><div><p className="section-label">Маленькие шаги, большой результат</p><h2>Время учить.<br /><em>И вдохновлять.</em></h2><p>Планируйте занятия и помогайте каждому ученику двигаться вперёд.</p></div></section><section aria-label="Краткая сводка" className="stat-grid">{[{ label: "Активных учеников", value: data.students.length, icon: "users" }, { label: "Ближайших занятий", value: upcomingLessons.length, icon: "calendar" }, { label: "Работ на проверке", value: waitingTasks, icon: "check" }].map(item => <article className="stat-card" key={item.label}><span className="stat-icon"><Icon name={item.icon as IconName} /></span><div><strong>{item.value}</strong><p>{item.label}</p></div></article>)}</section>{schedulePanel()}{assignmentPanel()}</>}
+        {activeTab === "Обзор" && <><WorkspaceHero action={<button className="primary-button" disabled={busy} onClick={() => { if (selectedStudent) { selectTab("Расписание"); setIsLessonFormOpen(true); } else setIsStudentFormOpen(true); }} type="button"><Icon name={selectedStudent ? "calendar" : "users"} width="17" height="17" />{selectedStudent ? "Запланировать урок" : "Пригласить первого ученика"}</button>} description="Меньше времени на организацию. Больше — на живое общение, интересные занятия и успехи ваших учеников." role="teacher" secondary={<button className="text-button" onClick={() => selectTab("Ученики")} type="button">К моим ученикам <Icon name="arrow" width="16" height="16" /></button>} title={<>Больше общения.<br /><em>Меньше рутины.</em></>} /><section aria-label="Краткая сводка" className="stat-grid">{[{ label: "Активных учеников", value: data.students.length, icon: "users", action: () => selectTab("Ученики") }, { label: "Ближайших занятий", value: upcomingLessons.length, icon: "calendar", action: () => { if (upcomingLessons[0]) openStudentArea(upcomingLessons[0].studentId, "Расписание"); else selectTab("Расписание"); } }, { label: "Работ на проверке", value: waitingTasks, icon: "check", action: () => { const task = data.assignments.find(item => item.submissionState === "submitted"); if (task) { openStudentArea(task.studentId, "Ученики"); setTaskFilter("submitted"); } else selectTab("Ученики"); } }].map(item => <button className="stat-card" key={item.label} onClick={item.action} type="button"><span className="stat-icon"><Icon name={item.icon as IconName} /></span><span className="stat-copy"><strong>{item.value}</strong><span>{item.label}</span></span><Icon name="arrow" width="15" height="15" /></button>)}</section><QuickActions context={selectedStudent ? <label className="quick-student"><span>Для кого готовим занятие?</span><select aria-label="Ученик для быстрых действий" disabled={busy} onChange={event => selectStudent(event.target.value)} value={selectedStudent.id}>{data.students.map(student => <option key={student.id} value={student.id}>{student.name}</option>)}</select></label> : <p className="muted-text">Сначала пригласите ученика — затем можно планировать обучение.</p>} items={[{ title: "Домашняя практика", description: "Создать задание с вложением", icon: "check", disabled: busy || !selectedStudent, onClick: () => { selectTab("Ученики"); setTaskFilter("all"); setTaskQuery(""); setIsTaskFormOpen(true); } }, { title: "Пополнить библиотеку", description: "Загрузить материал ученику", icon: "upload", disabled: busy || !selectedStudent, onClick: () => { selectTab("Материалы"); setIsMaterialFormOpen(true); } }, { title: "Учесть оплату", description: "Сумма и пакет занятий", icon: "file", disabled: busy || !selectedStudent || !data.learning.ready, onClick: () => selectTab("Оплата") }, { title: "Личный диалог", description: "Написать выбранному ученику", icon: "chat", disabled: busy || !selectedStudent, onClick: () => selectTab("Сообщения") }]} /><AttentionPanel emptyDescription="Нет ответов на проверку и уроков без подтверждения. Можно спокойно готовиться к следующему занятию." emptyTitle="Всё важное под контролем" items={attention} />{schedulePanel()}</>}
         {activeTab !== "Обзор" && selectedStudent && <div className="selected-student"><div><Avatar name={selectedStudent.name} small /><span><small>Выбранный ученик</small><strong>{selectedStudent.name}</strong><small>{data.learning.profiles.find(item => item.student_id === selectedStudent.id)?.level || "Уровень пока не указан"}</small></span></div>{activeTab !== "Ученики" && <label className="student-switcher"><span className="sr-only">Выбрать ученика</span><select disabled={busy} onChange={event => selectStudent(event.target.value)} value={selectedStudent.id}>{data.students.map(student => <option key={student.id} value={student.id}>{student.name}</option>)}</select></label>}</div>}
         {activeTab === "Ученики" && <>{studentPicker()}{assignmentPanel()}</>}
         {activeTab === "Расписание" && schedulePanel(true)}
@@ -182,7 +251,7 @@ export default function TeacherDashboard({ data }: { data: TeacherDashboardData 
         {(activeTab === "Оплата" || activeTab === "Прогресс") && !selectedStudent && <section className="panel"><EmptyState icon="users" title="Выберите ученика">Добавьте ученика, чтобы вести учёт оплаты и прогресса.</EmptyState></section>}
         {activeTab === "Сообщения" && chatPanel()}
       </div>
-      <aside className="content-side">{activeTab !== "Ученики" && studentPicker()}{(activeTab === "Обзор" || activeTab === "Ученики" || activeTab === "Расписание") && selectedStudent && data.learning.ready && <PaymentPanel compact key={selectedStudent.id} learning={data.learning} onOpen={() => selectTab("Оплата")} studentId={selectedStudent.id} />}{activeTab === "Обзор" ? chatPanel(true) : activeTab === "Ученики" ? materialsPanel() : <section className="panel"><PanelHeading eyebrow="Ваш кабинет" title="Всё под рукой" /><p className="muted-text">Выберите ученика в списке. Задания, файлы и сообщения всегда относятся к выбранному ученику.</p></section>}{activeTab !== "Сообщения" && <CityPhoto />}</aside>
+      <aside className="content-side">{activeTab !== "Ученики" && studentPicker()}{(activeTab === "Обзор" || activeTab === "Ученики" || activeTab === "Расписание") && selectedStudent && data.learning.ready && <PaymentPanel compact key={selectedStudent.id} learning={data.learning} onOpen={() => selectTab("Оплата")} studentId={selectedStudent.id} />}{activeTab === "Обзор" ? chatPanel(true) : activeTab === "Ученики" ? materialsPanel() : <section className="panel"><PanelHeading eyebrow="Ваш кабинет" title="Всё под рукой" /><p className="muted-text">Выберите ученика в списке. Задания, файлы и сообщения всегда относятся к выбранному ученику.</p></section>}{activeTab !== "Сообщения" && activeTab !== "Обзор" && <CityPhoto />}</aside>
     </div>
   </DashboardShell>;
 }

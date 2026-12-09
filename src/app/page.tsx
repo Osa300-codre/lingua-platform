@@ -73,6 +73,7 @@ export default function Home() {
           <p className="eyebrow-light"><span /> Личный кабинет</p>
           <h1>Учиться<br /> в своём <em>ритме.</em></h1>
           <p>Все занятия, материалы, задания и общение с преподавателем — в одном спокойном пространстве.</p>
+          <div className="auth-value-list"><span><Icon name="calendar" width="14" height="14" />Занятия по плану</span><span><Icon name="book" width="14" height="14" />Практика с поддержкой</span><span><Icon name="check" width="14" height="14" />Ваш личный прогресс</span></div>
         </div>
         <div className="intro-orbit orbit-one" />
         <div className="intro-orbit orbit-two" />
@@ -108,6 +109,7 @@ export default function Home() {
                 {loginError && <p className="auth-error" role="alert">{loginError}</p>}
               </form>
               <p className="auth-help">Нет доступа? Напишите своему преподавателю — он создаст учётную запись.</p>
+              <details className="auth-first-visit"><summary><Icon name="help" width="16" height="16" />Впервые здесь? Как начать</summary><ol><li>Получите личную ссылку-приглашение от преподавателя.</li><li>Откройте ссылку и создайте пароль для своего кабинета.</li><li>Входите по почте и паролю. Расписание, задания и материалы уже будут внутри.</li></ol></details>
             </>
           )}
         </div>

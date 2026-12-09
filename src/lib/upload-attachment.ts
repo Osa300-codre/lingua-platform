@@ -7,7 +7,7 @@ import { attachmentMimeType, validateAttachment } from "./presentation";
 // directly to private Storage, avoiding serverless request-size limits.
 export async function withUploadedAttachment(
   form: FormData, studentId: string, bucket: "study-materials" | "homework-submissions",
-  action: (form: FormData) => Promise<{ error: string | null }>,
+  action: (form: FormData) => Promise<{ error: string | null; warning?: string }>,
 ) {
   const file = form.get("attachment");
   if (!(file instanceof File) || !file.size) { form.delete("attachment"); return action(form); }

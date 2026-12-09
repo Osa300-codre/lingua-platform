@@ -26,6 +26,7 @@ export function startMock(port = 3298) {
       vocabulary_entries: empty ? [] : [{ id: randomUUID(), student_id: ids.student, word: "look forward to", translation: "с нетерпением ждать", created_at: future }],
       learning_grades: empty ? [] : [{ id: randomUUID(), student_id: ids.student, title: "РазговорнаяПрактикаСОченьДлиннымНазваниемБезПробеловДляПроверкиПереносов", score: 8, maximum: 10, graded_on: "2026-12-01" }],
       resource_links: empty ? [] : [{ id: randomUUID(), student_id: ids.student, title: "ПодкастОПутешествияхСОченьДлиннымНазваниемБезПробеловДляПроверкиПереносов", url: "https://example.test/podcast", kind: "audio", created_at: future }],
+      file_cleanup_jobs: [],
       file_assets: empty ? [] : [{ id: randomUUID(), student_id: ids.student, assignment_id: null, submission_id: null, bucket: "study-materials", object_path: `${ids.student}/material.pdf`, original_name: "УчебныйМатериалСОченьДлиннымНазваниемБезПробеловДляПроверкиМобильнойВерсии.pdf", mime_type: "application/pdf", byte_size: 500 }, { id: randomUUID(), student_id: ids.student, assignment_id: ids.task, submission_id: ids.submission, bucket: "homework-submissions", object_path: `${ids.student}/homework.pdf`, original_name: "Моя домашняя работа.pdf", mime_type: "application/pdf", byte_size: 500 }],
     };
     if (!empty) tables.lessons.push({ id: "88888888-8888-4888-8888-888888888888", student_id: ids.student, teacher_id: ids.teacher, title: "Прошедший урок для подтверждения", notes: "", starts_at: new Date(Date.now() - 2 * 3_600_000).toISOString(), ends_at: new Date(Date.now() - 3_600_000).toISOString(), state: "scheduled", zoom_url: null, package_id: null, completed_at: null });
@@ -92,6 +93,11 @@ export function startMock(port = 3298) {
       return reply({ access_token: jwt(invitation.id), refresh_token: "fixture-refresh", token_type: "bearer", expires_in: 3600, user: user(invitation.id) });
     }
     if (url.pathname.startsWith("/storage/v1/")) {
+      if (req.method === "DELETE") {
+        if (failure === "storage-delete") { failure = ""; return reply({ message: "Simulated storage failure" }, 503); }
+        mutations.push({ table: "storage-delete", paths: body.prefixes });
+        return reply((body.prefixes ?? []).map(name => ({ name })));
+      }
       const base = `/storage/v1/object/upload/sign/`;
       if (url.pathname.startsWith(base)) {
         const objectPath = decodeURIComponent(url.pathname.slice(base.length));
@@ -132,6 +138,30 @@ export function startMock(port = 3298) {
         Object.assign(lesson, { state: "completed", package_id: available.id, completed_at: new Date().toISOString() });
       } else if (!body.is_completed && lesson.state === "completed") Object.assign(lesson, { state: "scheduled", package_id: null, completed_at: null });
       mutations.push({ table: "lesson-completion" }); return reply(null);
+    }
+    if (url.pathname.startsWith("/rest/v1/rpc/") && ["edit_teacher_assignment", "delete_teacher_assignment", "edit_teacher_file", "delete_teacher_file"].includes(url.pathname.split("/").at(-1))) {
+      const operation = url.pathname.split("/").at(-1);
+      if (failure === operation) { failure = ""; return reply({ message: "Simulated failure" }, 503); }
+      const table = operation.endsWith("assignment") ? "homework_assignments" : "file_assets";
+      const target = tables[table].find(row => row.id === body.target_id);
+      const student = tables.students.find(row => row.id === target?.student_id && row.status === "active");
+      if (!target || student?.teacher_id !== authId || (table === "file_assets" && (target.bucket !== "study-materials" || target.submission_id))) return reply({ message: "Not authorized" }, 403);
+      const queue = file => tables.file_cleanup_jobs.push({ id: randomUUID(), student_id: file.student_id, bucket: file.bucket, object_path: file.object_path, created_at: new Date().toISOString() });
+      const uploadedFile = upload => ({ student_id: target.student_id, bucket: upload.bucket, object_path: upload.path, original_name: upload.name, mime_type: upload.type, byte_size: upload.size, created_by: authId });
+      if (operation === "edit_teacher_assignment") {
+        Object.assign(target, { title: body.new_title, instructions: body.new_instructions, due_at: body.new_due_at });
+        if (body.uploaded) tables.file_assets.push({ id: randomUUID(), ...uploadedFile(body.uploaded), assignment_id: target.id, submission_id: null });
+      } else if (operation === "delete_teacher_assignment") {
+        const submissions = tables.homework_submissions.filter(row => row.assignment_id === target.id).map(row => row.id);
+        const files = tables.file_assets.filter(row => row.assignment_id === target.id || submissions.includes(row.submission_id));
+        files.forEach(queue); tables.file_assets = tables.file_assets.filter(row => !files.includes(row));
+        tables.homework_submissions = tables.homework_submissions.filter(row => row.assignment_id !== target.id);
+        tables.homework_assignments = tables.homework_assignments.filter(row => row !== target);
+      } else if (operation === "edit_teacher_file") {
+        if (body.uploaded) { queue(target); Object.assign(target, uploadedFile(body.uploaded)); }
+        target.original_name = body.new_name;
+      } else { queue(target); tables.file_assets = tables.file_assets.filter(row => row !== target); }
+      mutations.push({ table: operation, bodyBytes: raw.length }); return reply(null);
     }
     if (url.pathname.startsWith("/rest/v1/")) {
       const table = url.pathname.split("/").at(-1);

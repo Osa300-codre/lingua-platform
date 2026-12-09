@@ -1,8 +1,10 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 
 export default function SetPasswordPage() {
+  const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -35,7 +37,7 @@ export default function SetPasswordPage() {
       return;
     }
 
-    window.location.assign("/api/auth/redirect");
+    router.push("/api/auth/redirect");
   }
 
   return (

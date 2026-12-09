@@ -1,11 +1,15 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 export default function Home() {
+  const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState("");
+  const [resetMessage, setResetMessage] = useState("");
+  const [isResetMode, setIsResetMode] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -27,20 +31,34 @@ export default function Home() {
       const { error } = await response.json() as { error?: string };
 
       if (!response.ok) {
-        if (error === "Email not confirmed") {
-          setLoginError("Электронная почта ещё не подтверждена. Создайте пользователя с включённым Auto Confirm User.");
-        } else if (error === "Invalid login credentials") {
-          setLoginError("Неверная электронная почта или пароль.");
-        } else {
-          setLoginError("Не удалось выполнить вход. Попробуйте ещё раз.");
-        }
+        setLoginError(error === "Invalid login credentials" ? "Неверная электронная почта или пароль." : "Не удалось выполнить вход. Попробуйте ещё раз.");
         setIsSubmitting(false);
         return;
       }
 
-      window.location.assign("/api/auth/redirect");
+      router.push("/api/auth/redirect");
     } catch {
       setLoginError("Сервер не отвечает. Проверьте соединение и попробуйте ещё раз.");
+      setIsSubmitting(false);
+    }
+  }
+
+  async function handlePasswordReset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setResetMessage("");
+    setIsSubmitting(true);
+
+    try {
+      const response = await fetch("/api/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: new FormData(event.currentTarget).get("email") }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      setResetMessage(response.ok ? "Если такой адрес зарегистрирован, письмо для восстановления уже отправлено." : "Не удалось отправить письмо. Попробуйте ещё раз.");
+    } catch {
+      setResetMessage("Сервер не отвечает. Проверьте соединение и попробуйте ещё раз.");
+    } finally {
       setIsSubmitting(false);
     }
   }
@@ -48,10 +66,7 @@ export default function Home() {
   return (
     <main className="auth-page">
       <section className="auth-intro">
-        <Link className="brand brand-light" href="/">
-          <span className="brand-mark">L</span>
-          <span>Lingua<span className="brand-dot">.</span></span>
-        </Link>
+        <Link className="brand brand-light" href="/"><span className="brand-mark">L</span><span>Lingua<span className="brand-dot">.</span></span></Link>
         <div className="auth-intro-copy">
           <p className="eyebrow-light"><span /> Личный кабинет</p>
           <h1>Учиться<br />в своём <em>ритме.</em></h1>
@@ -59,40 +74,41 @@ export default function Home() {
         </div>
         <div className="intro-orbit orbit-one" />
         <div className="intro-orbit orbit-two" />
-        <div className="intro-card">
-          <span className="online-dot" /> Следующее занятие<br /><strong>Сегодня · 18:00</strong>
-        </div>
+        <div className="intro-card"><span className="online-dot" /> Ваше обучение<br /><strong>всегда под рукой</strong></div>
         <p className="auth-footer">Lingua platform · 2026</p>
       </section>
 
       <section className="auth-panel">
         <div className="auth-panel-inner">
           <div className="auth-language">RU <span>/</span> EN</div>
-          <p className="eyebrow">Добро пожаловать</p>
-          <h2>Войти в кабинет</h2>
-          <p className="auth-description">Введите данные, которые прислал вам преподаватель. Роль учётной записи определяет система.</p>
-
-          <form onSubmit={handleSubmit} className="login-form">
-            <label>
-              Электронная почта
-              <input autoComplete="email" name="email" placeholder="example@mail.ru" type="email" required />
-            </label>
-            <label>
-              Пароль
-              <span className="password-field">
-                <input autoComplete="current-password" name="password" placeholder="Введите пароль" type={showPassword ? "text" : "password"} required />
-                <button aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"} onClick={() => setShowPassword(!showPassword)} type="button">{showPassword ? "Скрыть" : "Показать"}</button>
-              </span>
-            </label>
-            <div className="form-row">
-              <label className="remember"><input type="checkbox" /> <span>Запомнить меня</span></label>
-              <button className="plain-button" type="button">Не помню пароль</button>
-            </div>
-            <button className="primary-button login-button" disabled={isSubmitting} type="submit">{isSubmitting ? "Входим..." : <>Войти в кабинет <span>→</span></>}</button>
-            {loginError && <p className="auth-error" role="alert">{loginError}</p>}
-          </form>
-          <p className="auth-help">Нет доступа? Напишите своему преподавателю — он создаст учётную запись.</p>
-          <p className="demo-notice">Роль аккаунта определяется на сервере. Ученик не может войти в кабинет преподавателя, даже если выберет эту роль в форме.</p>
+          {isResetMode ? (
+            <>
+              <p className="eyebrow">Восстановление доступа</p>
+              <h2>Новый пароль</h2>
+              <p className="auth-description">Укажите почту от кабинета. Мы отправим безопасную ссылку, чтобы задать новый пароль.</p>
+              <form className="login-form" onSubmit={handlePasswordReset}>
+                <label>Электронная почта<input autoComplete="email" name="email" placeholder="example@mail.ru" required type="email" /></label>
+                <button className="primary-button login-button" disabled={isSubmitting} type="submit">{isSubmitting ? "Отправляем..." : <>Отправить ссылку <span>→</span></>}</button>
+                {resetMessage && <p className="auth-status" role="status">{resetMessage}</p>}
+              </form>
+              <button className="plain-button auth-back" onClick={() => { setIsResetMode(false); setResetMessage(""); }} type="button">← Вернуться ко входу</button>
+            </>
+          ) : (
+            <>
+              <p className="eyebrow">Добро пожаловать</p>
+              <h2>Войти в кабинет</h2>
+              <p className="auth-description">Введите данные, которые прислал вам преподаватель. Роль учётной записи определяет система.</p>
+              <form onSubmit={handleSubmit} className="login-form">
+                <label>Электронная почта<input autoComplete="email" name="email" placeholder="example@mail.ru" type="email" required /></label>
+                <label>Пароль<span className="password-field"><input autoComplete="current-password" name="password" placeholder="Введите пароль" type={showPassword ? "text" : "password"} required /><button aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"} onClick={() => setShowPassword(!showPassword)} type="button">{showPassword ? "Скрыть" : "Показать"}</button></span></label>
+                <div className="form-row"><span className="remember">Защищённый вход</span><button className="plain-button" onClick={() => setIsResetMode(true)} type="button">Не помню пароль</button></div>
+                <button className="primary-button login-button" disabled={isSubmitting} type="submit">{isSubmitting ? "Входим..." : <>Войти в кабинет <span>→</span></>}</button>
+                {loginError && <p className="auth-error" role="alert">{loginError}</p>}
+              </form>
+              <p className="auth-help">Нет доступа? Напишите своему преподавателю — он создаст учётную запись.</p>
+              <p className="demo-notice">Роль аккаунта определяется на сервере и не выбирается в форме.</p>
+            </>
+          )}
         </div>
       </section>
     </main>

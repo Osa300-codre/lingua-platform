@@ -144,4 +144,45 @@ body::selection { background: var(--yellow); color: var(--ink); }
 @keyframes pulse-dot { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.35); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 @media (max-width: 780px) { .auth-page { grid-template-columns: 1fr; }.auth-intro { min-height: 300px; padding: 26px; }.auth-intro-copy { margin: 44px 0 0; }.auth-intro h1 { font-size: 52px; }.auth-intro-copy > p:not(.eyebrow-light), .intro-card, .auth-footer { display: none; }.auth-panel { min-height: auto; padding: 34px 18px 48px; }.auth-panel-inner { width: min(100%, 440px); padding: 30px 22px; }.auth-panel h2 { font-size: 38px; }.overview-intro { min-height: 125px; padding: 22px 19px; }.overview-intro h2 { font-size: 28px; }.welcome-card { min-height: 235px; }.welcome-card h2 { font-size: 29px; }.sidebar::after { display: none; } }
-@media (max-width: 440px) { .auth-intro { min-height: 270px; }.auth-intro h1 { font-size: 45px; }.auth-intro::after { top: 25%; font-size: 60px; }.auth-panel { padding: 24px 14px 38px; }.auth-panel-inner { padding: 28px 18px; }.auth-panel h2 { font-size: 33px; }.auth-description { margin-bottom: 22px; }.form-row { align-items: flex-start; flex-direction: column; gap: 10px; }.overview-intro { display: block; }.today-date { display: none; }.stat-grid article { min-width: 156px; }.panel-heading h3 { font-size: 15px; }.welcome-card { display: block; }.progress-sun { position: absolute; right: 17px; bottom: 15px; }.welcome-card > div > p:not(.section-label) { max-width: 195px; }.progress-button { margin-top: 15px; }.lesson-countdown { font-size: 8px; }.upcoming-buttons { grid-template-columns: 1fr; }.student-task-section .panel-heading { align-items: end; }.materials-card { padding: 17px; } }
+
+
+/* Product interaction layer */
+textarea { font: inherit; }
+.auth-error, .auth-status { margin: 0; padding: 11px 12px; border-radius: 10px; font-size: 11px; line-height: 1.45; }
+.auth-error { border: 1px solid #f2b4aa; background: #fff0ed; color: #a54033; }
+.auth-status { border: 1px solid #b7dfd0; background: #effaf5; color: #286f60; }
+.auth-back { display: block; margin: 20px auto 0; }
+.demo-notice { margin: 13px 0 0; color: var(--muted); font-size: 9px; line-height: 1.5; text-align: center; }
+.full-panel { min-height: 510px; margin-top: 0; }
+.chat-messages-large { min-height: 305px; max-height: 505px; overflow: auto; padding-right: 3px; }
+.message-addon { display: grid; width: 28px; height: 28px; place-items: center; border-radius: 50%; background: #fff0c0; color: var(--navy); font-size: 12px; }
+.message-form .send-button:disabled { cursor: not-allowed; opacity: .45; }
+.dashboard-feedback { padding: 12px 14px; border: 1px solid #b7dfd0; border-radius: 11px; background: #effaf5; }
+.empty-compact { display: flex; align-items: center; gap: 13px; margin-top: 17px; padding: 15px; border-radius: 13px; background: #f6f3eb; }
+.empty-compact p { flex: 1; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.empty-illustration { display: grid; min-height: 250px; place-items: center; align-content: center; padding: 35px; text-align: center; }
+.empty-illustration > span { display: grid; width: 60px; height: 60px; place-items: center; margin-bottom: 13px; border-radius: 50%; background: var(--yellow); color: var(--navy); font-size: 27px; }
+.empty-illustration h4 { margin: 0 0 8px; font-size: 17px; }
+.empty-illustration p { max-width: 270px; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.materials-page, .schedule-page { min-height: 480px; padding: 27px; }
+.material-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 13px; margin-top: 22px; }
+.material-card { display: grid; min-height: 152px; align-content: start; gap: 9px; padding: 17px; border: 1px solid rgba(23,27,54,.1); border-radius: 15px; background: #fffdf8; box-shadow: 0 8px 20px rgba(29,30,69,.05); transition: transform .2s, box-shadow .2s; }
+.material-card:hover { transform: translateY(-4px) rotate(-.3deg); box-shadow: 0 18px 30px rgba(29,30,69,.12); }
+.material-card .file-type { margin-bottom: 4px; border-radius: 5px; }
+.material-card strong { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.material-card small { color: var(--muted); font-size: 9px; }
+.muted-card { opacity: .6; }
+.schedule-list { margin-top: 23px; }
+.tasks-page { min-height: 450px; }
+.section-intro { margin-bottom: 22px; padding: 25px; border-radius: 18px; background: #d9e5ff; }
+.section-intro h2 { margin: 0 0 7px; font-size: 28px; letter-spacing: -1.2px; }
+.section-intro > p:last-child { max-width: 520px; margin: 0; color: #50617e; font-size: 12px; line-height: 1.5; }
+.task-form { grid-template-columns: minmax(160px, 1fr) minmax(190px, 1.8fr) minmax(150px, 1fr) auto; }
+.task-form textarea { min-width: 0; border: 1px solid #d6e0e7; padding: 8px; background: white; font-size: 10px; outline: 0; resize: vertical; }
+.lesson-form { grid-template-columns: 1.2fr 1fr 1fr 1.2fr auto; }
+.invite-form { align-items: center; }
+.materials-manager .empty-compact { margin-top: 21px; }
+.student-selector + .work-panel { margin-top: 20px; }
+@media (max-width: 1100px) { .task-form, .lesson-form { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 780px) { .materials-page, .schedule-page { padding: 18px; }.full-panel { min-height: 450px; }.chat-messages-large { min-height: 235px; }.material-grid { grid-template-columns: 1fr 1fr; }.task-form, .lesson-form { grid-template-columns: 1fr; }.empty-compact { align-items: flex-start; flex-direction: column; }.section-intro { padding: 19px; }.section-intro h2 { font-size: 24px; } }
+@media (max-width: 440px) { .material-grid { grid-template-columns: 1fr; }.empty-illustration { min-height: 205px; padding: 25px 15px; }.materials-page, .schedule-page { padding: 16px; }.full-panel { padding: 17px; }.chat-messages-large { min-height: 205px; } }

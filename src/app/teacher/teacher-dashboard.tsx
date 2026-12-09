@@ -14,23 +14,16 @@ export type TeacherDashboardData = {
   messages: Array<{ id: string; conversationId: string; body: string; createdAt: string; incoming: boolean }>;
 };
 
-function initials(name: string) {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "Л";
-}
-
-function formatDate(value: string | null) {
-  if (!value) return "Без срока";
-  return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" }).format(new Date(value));
-}
-
-function formatTime(value: string) {
-  return new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
-}
+type TeacherTab = "Обзор" | "Ученики" | "Расписание" | "Материалы" | "Сообщения";
+function initials(name: string) { return name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "Л"; }
+function formatDate(value: string | null) { return value ? new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" }).format(new Date(value)) : "Без срока"; }
+function formatTime(value: string) { return new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" }).format(new Date(value)); }
+function isFuture(value: string) { return new Date(value).getTime() > Date.now(); }
 
 export default function TeacherDashboard({ data }: { data: TeacherDashboardData }) {
   const router = useRouter();
   const [selectedStudentId, setSelectedStudentId] = useState(data.students[0]?.id ?? null);
-  const [activeTab, setActiveTab] = useState("Обзор");
+  const [activeTab, setActiveTab] = useState<TeacherTab>("Обзор");
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isTaskFormOpen, setIsTaskFormOpen] = useState(false);
   const [isLessonFormOpen, setIsLessonFormOpen] = useState(false);
@@ -39,152 +32,33 @@ export default function TeacherDashboard({ data }: { data: TeacherDashboardData 
   const [message, setMessage] = useState("");
   const [inviteLink, setInviteLink] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [pendingAction, setPendingAction] = useState("");
   const selectedStudent = data.students.find((student) => student.id === selectedStudentId) ?? null;
   const selectedTasks = data.assignments.filter((task) => task.studentId === selectedStudentId);
   const selectedConversation = data.conversations.find((conversation) => conversation.studentId === selectedStudentId) ?? null;
   const selectedMessages = data.messages.filter((item) => item.conversationId === selectedConversation?.id);
-  const completedTasks = useMemo(() => data.assignments.filter((task) => task.submissionState === "reviewed").length, [data.assignments]);
-  const upcomingLessons = data.lessons.filter((lesson) => new Date(lesson.startsAt) >= new Date()).slice(0, 5);
+  const waitingTasks = useMemo(() => data.assignments.filter((task) => task.submissionState === "submitted").length, [data.assignments]);
+  const upcomingLessons = useMemo(() => data.lessons.filter((lesson) => lesson.state === "scheduled" && isFuture(lesson.startsAt)), [data.lessons]);
 
-  async function signOut() {
-    await fetch("/api/auth/sign-out", { method: "POST" });
-    window.location.assign("/");
-  }
+  function selectTab(tab: TeacherTab) { setActiveTab(tab); setIsMenuOpen(false); setFeedback(""); }
+  function selectStudent(studentId: string) { setSelectedStudentId(studentId); setFeedback(""); }
+  async function signOut() { await fetch("/api/auth/sign-out", { method: "POST" }); router.replace("/"); }
+  async function runAction(name: string, callback: () => Promise<{ error: string | null }>) { setPendingAction(name); const result = await callback(); setPendingAction(""); if (result.error) { setFeedback(result.error); return false; } return true; }
 
-  async function handleStudent(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFeedback("");
-    setInviteLink("");
-    const formData = new FormData(event.currentTarget);
-    const isExistingAccount = formData.get("mode") === "existing";
+  async function handleStudent(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setFeedback(""); setInviteLink(""); const formData = new FormData(event.currentTarget); const isExistingAccount = formData.get("mode") === "existing"; setPendingAction("student"); if (isExistingAccount) { const result = await addStudentToRoster(formData); setPendingAction(""); if (result.error) { setFeedback(result.error); return; } setIsStudentFormOpen(false); setFeedback("Ученик добавлен в список."); router.refresh(); return; } const result = await createStudentInviteLink(formData); setPendingAction(""); if (result.error || !result.link) { setFeedback(result.error ?? "Не удалось создать ссылку."); return; } setInviteLink(result.link); setFeedback("Ссылка создана. Скопируйте её и отправьте ученику лично."); router.refresh(); }
+  async function handleAddTask(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!selectedStudent) return; const formData = new FormData(event.currentTarget); formData.set("studentId", selectedStudent.id); if (await runAction("task", () => createAssignment(formData))) { setIsTaskFormOpen(false); setFeedback("Задание создано."); router.refresh(); } }
+  async function handleAddLesson(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!selectedStudent) return; const formData = new FormData(event.currentTarget); formData.set("studentId", selectedStudent.id); if (await runAction("lesson", () => createLesson(formData))) { setIsLessonFormOpen(false); setFeedback("Занятие создано."); router.refresh(); } }
+  async function handleUploadMaterial(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!selectedStudent) return; const formData = new FormData(event.currentTarget); formData.set("studentId", selectedStudent.id); if (await runAction("material", () => uploadStudyMaterial(formData))) { setIsMaterialFormOpen(false); setFeedback("Материал загружен и доступен ученику."); router.refresh(); } }
+  async function handleReview(submissionId: string) { if (await runAction(submissionId, () => { const formData = new FormData(); formData.set("submissionId", submissionId); return reviewHomework(formData); })) { setFeedback("Работа отмечена как проверенная."); router.refresh(); } }
+  async function handleMessage(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!selectedConversation || !message.trim()) return; if (await runAction("message", () => { const formData = new FormData(); formData.set("conversationId", selectedConversation.id); formData.set("body", message); return sendTeacherMessage(formData); })) { setMessage(""); router.refresh(); } }
+  async function handleCancel(lessonId: string) { if (!confirm("Отменить занятие?")) return; if (await runAction(lessonId, () => { const formData = new FormData(); formData.set("lessonId", lessonId); return cancelTeacherLesson(formData); })) { setFeedback("Занятие отменено."); router.refresh(); } }
 
-    if (isExistingAccount) {
-      const result = await addStudentToRoster(formData);
-      if (result.error) {
-        setFeedback(result.error);
-        return;
-      }
-      setIsStudentFormOpen(false);
-      setFeedback("Ученик добавлен в список.");
-      router.refresh();
-      return;
-    }
+  function studentPicker() { return <section className="student-selector panel"><div className="panel-heading"><div><p className="section-label">Ученики</p><h3>Мои ученики</h3></div><span className="status-badge">{data.students.length}</span></div><div className="student-list">{data.students.length === 0 && <p className="empty-state">Добавьте первого ученика, чтобы начать работу.</p>}{data.students.map((student) => <button aria-pressed={selectedStudentId === student.id} className={selectedStudentId === student.id ? "student-row selected" : "student-row"} key={student.id} onClick={() => selectStudent(student.id)} type="button"><span className="avatar avatar-peach">{initials(student.name)}</span><span><strong>{student.name}</strong><small>{data.assignments.filter((task) => task.studentId === student.id && task.submissionState === "submitted").length ? "Есть работа на проверку" : "Ученик"}</small></span></button>)}</div></section>; }
+  function assignmentPanel() { return <section className="panel work-panel"><div className="panel-heading"><div><p className="section-label">{selectedStudent?.name ?? "Ученики"}</p><h3>Домашние задания</h3></div>{selectedStudent && <button className="primary-button small" onClick={() => setIsTaskFormOpen(!isTaskFormOpen)} type="button">+ Новое задание</button>}</div>{isTaskFormOpen && selectedStudent && <form className="inline-form task-form" onSubmit={handleAddTask}><input aria-label="Название задания" name="title" placeholder="Название задания" required /><textarea aria-label="Описание задания" name="instructions" placeholder="Что нужно выполнить и как сдать" rows={2} /><input aria-label="Срок сдачи" name="dueAt" type="datetime-local" /><button className="primary-button small" disabled={pendingAction === "task"} type="submit">{pendingAction === "task" ? "Создаём..." : "Добавить"}</button></form>}<div className="task-list">{!selectedStudent && <p className="empty-state">Выберите ученика, чтобы создавать задания.</p>}{selectedStudent && selectedTasks.length === 0 && <p className="empty-state">Для этого ученика заданий пока нет.</p>}{selectedTasks.map((task) => <article className="task-row" key={task.id}><span className={task.submissionState === "reviewed" ? "task-state complete" : "task-state"}>{task.submissionState === "reviewed" ? "✓" : ""}</span><div><strong>{task.title}</strong><small>{task.dueAt ? `Сдать до ${formatDate(task.dueAt)}` : "Без срока"}</small></div><span className={task.submissionState === "reviewed" ? "status-badge done" : "status-badge"}>{task.submissionState === "reviewed" ? "Проверено" : task.submissionState === "submitted" ? "На проверке" : "В работе"}</span>{task.submissionState === "submitted" && task.submissionId && <button className="subtle-button" disabled={pendingAction === task.submissionId} onClick={() => handleReview(task.submissionId!)} type="button">{pendingAction === task.submissionId ? "Сохраняем..." : "Проверить"}</button>}</article>)}</div></section>; }
+  function schedulePanel({ showAll = false }: { showAll?: boolean }) { const lessons = showAll ? data.lessons : upcomingLessons.slice(0, 5); return <section className="panel schedule-panel"><div className="panel-heading"><div><p className="section-label">Расписание</p><h3>{showAll ? "Все занятия" : "Ближайшие занятия"}</h3></div>{selectedStudent && <button className="primary-button small" onClick={() => setIsLessonFormOpen(!isLessonFormOpen)} type="button">+ Занятие</button>}</div>{isLessonFormOpen && selectedStudent && <form className="inline-form lesson-form" onSubmit={handleAddLesson}><input aria-label="Название занятия" name="title" placeholder="Название занятия" required /><input aria-label="Начало занятия" name="startsAt" required type="datetime-local" /><input aria-label="Конец занятия" name="endsAt" required type="datetime-local" /><input aria-label="Ссылка на звонок" name="zoomUrl" placeholder="Ссылка на Zoom или Meet" type="url" /><button className="primary-button small" disabled={pendingAction === "lesson"} type="submit">{pendingAction === "lesson" ? "Создаём..." : "Создать"}</button></form>}<div className="lesson-list">{lessons.length === 0 && <p className="empty-state">Занятий пока нет. Выберите ученика и назначьте первую встречу.</p>}{lessons.map((lesson) => { const student = data.students.find((item) => item.id === lesson.studentId); return <article className={lesson.state === "cancelled" ? "lesson-row cancelled" : "lesson-row"} key={lesson.id}><time><strong>{new Date(lesson.startsAt).getDate()}</strong><span>{new Intl.DateTimeFormat("ru-RU", { month: "short", weekday: "short" }).format(new Date(lesson.startsAt))}</span></time><span className="lesson-time">{formatTime(lesson.startsAt)}<br /><small>{Math.round((new Date(lesson.endsAt).getTime() - new Date(lesson.startsAt).getTime()) / 60_000)} мин</small></span><div className="lesson-student"><span className="avatar avatar-peach">{initials(student?.name ?? "Ученик")}</span><span><strong>{student?.name ?? "Ученик"}</strong><small>{lesson.title}</small></span></div><div className="lesson-actions">{lesson.state === "cancelled" ? <span className="status-badge muted">Отменено</span> : <>{lesson.zoomUrl && <a className="zoom-link" href={lesson.zoomUrl} rel="noreferrer" target="_blank">Открыть звонок ↗</a>}{isFuture(lesson.startsAt) && <button className="subtle-button" disabled={pendingAction === lesson.id} onClick={() => handleCancel(lesson.id)} type="button">{pendingAction === lesson.id ? "Отменяем..." : "Отменить"}</button>}</>}</div></article>; })}</div></section>; }
+  function materialsPanel() { return <section className="panel work-panel materials-manager"><div className="panel-heading"><div><p className="section-label">{selectedStudent?.name ?? "Учебная библиотека"}</p><h3>Учебные материалы</h3></div>{selectedStudent && <button className="primary-button small" onClick={() => setIsMaterialFormOpen(!isMaterialFormOpen)} type="button">+ Загрузить</button>}</div>{isMaterialFormOpen && selectedStudent && <form className="inline-form" onSubmit={handleUploadMaterial}><input accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.mp4" aria-label="Учебный материал" name="attachment" required type="file" /><button className="primary-button small" disabled={pendingAction === "material"} type="submit">{pendingAction === "material" ? "Загружаем..." : "Загрузить"}</button></form>}<div className="empty-compact"><span className="file-type pdf">ФАЙЛ</span><p>{selectedStudent ? "Файл сразу станет доступен этому ученику в разделе «Материалы»." : "Выберите ученика, чтобы подготовить для него материалы."}</p></div></section>; }
+  function messagesPanel() { return <section className="chat-mini panel full-panel"><div className="panel-heading"><div><p className="section-label">Личные сообщения</p><h3>{selectedStudent ? `Чат с ${selectedStudent.name.split(" ")[0]}` : "Выберите ученика"}</h3></div><span className="online-label"><i /> чат</span></div><div className="chat-messages chat-messages-large">{selectedStudent && selectedMessages.length === 0 && <p className="empty-state">Начните диалог: ученик увидит сообщение в своём кабинете.</p>}{selectedMessages.map((item) => <div className={item.incoming ? "message message-in" : "message message-out"} key={item.id}><p>{item.body}</p><small>{formatTime(item.createdAt)}</small></div>)}</div>{selectedConversation && <form className="message-form" onSubmit={handleMessage}><span aria-hidden="true" className="message-addon">✦</span><input aria-label="Новое сообщение" disabled={pendingAction === "message"} onChange={(event) => setMessage(event.target.value)} placeholder="Написать сообщение..." value={message} /><button aria-label="Отправить сообщение" className="send-button" disabled={pendingAction === "message" || !message.trim()} type="submit">↑</button></form>}</section>; }
+  const navigation: Array<{ name: TeacherTab; icon: string; count?: number }> = [{ name: "Обзор", icon: "⌂" }, { name: "Ученики", icon: "◉", count: data.students.length }, { name: "Расписание", icon: "□", count: upcomingLessons.length }, { name: "Материалы", icon: "▤" }, { name: "Сообщения", icon: "◌", count: waitingTasks || undefined }];
 
-    const result = await createStudentInviteLink(formData);
-    if (result.error || !result.link) {
-      setFeedback(result.error ?? "Не удалось создать ссылку.");
-      return;
-    }
-    setInviteLink(result.link);
-    setFeedback("Ссылка создана. Скопируйте её и отправьте ученику лично.");
-    router.refresh();
-  }
-
-  async function handleAddTask(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedStudent) return;
-    const formData = new FormData(event.currentTarget);
-    formData.set("studentId", selectedStudent.id);
-    const result = await createAssignment(formData);
-    if (result.error) {
-      setFeedback(result.error);
-      return;
-    }
-    setIsTaskFormOpen(false);
-    setFeedback("Задание создано.");
-    router.refresh();
-  }
-
-  async function handleAddLesson(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedStudent) return;
-    const formData = new FormData(event.currentTarget);
-    formData.set("studentId", selectedStudent.id);
-    const result = await createLesson(formData);
-    if (result.error) {
-      setFeedback(result.error);
-      return;
-    }
-    setIsLessonFormOpen(false);
-    setFeedback("Занятие создано.");
-    router.refresh();
-  }
-
-  async function handleUploadMaterial(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedStudent) return;
-    const formData = new FormData(event.currentTarget);
-    formData.set("studentId", selectedStudent.id);
-    const result = await uploadStudyMaterial(formData);
-    if (result.error) {
-      setFeedback(result.error);
-      return;
-    }
-    setIsMaterialFormOpen(false);
-    setFeedback("Материал загружен.");
-    router.refresh();
-  }
-
-  async function handleReview(submissionId: string) {
-    const formData = new FormData();
-    formData.set("submissionId", submissionId);
-    const result = await reviewHomework(formData);
-    setFeedback(result.error ?? "Работа отмечена как проверенная.");
-    router.refresh();
-  }
-
-  async function handleMessage(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedConversation || !message.trim()) return;
-    const formData = new FormData();
-    formData.set("conversationId", selectedConversation.id);
-    formData.set("body", message);
-    const result = await sendTeacherMessage(formData);
-    if (result.error) {
-      setFeedback(result.error);
-      return;
-    }
-    setMessage("");
-    router.refresh();
-  }
-
-  async function handleCancel(lessonId: string) {
-    if (!confirm("Отменить занятие?")) return;
-    const formData = new FormData();
-    formData.set("lessonId", lessonId);
-    const result = await cancelTeacherLesson(formData);
-    setFeedback(result.error ?? "Занятие отменено.");
-    router.refresh();
-  }
-
-  return (
-    <main className="app-shell">
-      <aside className={isMenuOpen ? "sidebar sidebar-open" : "sidebar"}>
-        <Link className="brand" href="/"><span className="brand-mark">L</span><span>Lingua<span className="brand-dot">.</span></span></Link>
-        <div className="teacher-profile"><span className="avatar avatar-navy">{initials(data.profileName)}</span><div><strong>{data.profileName}</strong><span>Преподаватель</span></div><button aria-label="Открыть меню профиля" type="button">⌄</button></div>
-        <nav className="app-nav" aria-label="Разделы преподавателя">
-          {["Обзор", "Ученики", "Расписание", "Материалы", "Сообщения"].map((item) => <button className={activeTab === item ? "nav-active" : ""} key={item} onClick={() => { setActiveTab(item); setIsMenuOpen(false); }} type="button"><span>{item === "Обзор" ? "⌂" : item === "Ученики" ? "◉" : item === "Расписание" ? "□" : item === "Материалы" ? "▤" : "◌"}</span>{item}</button>)}
-        </nav>
-        <div className="sidebar-bottom"><button type="button"><span>?</span> Помощь</button><button onClick={signOut} type="button"><span>⇥</span> Выйти</button></div>
-      </aside>
-
-      <section className="app-content">
-        <header className="topbar"><button className="mobile-menu" onClick={() => setIsMenuOpen(!isMenuOpen)} type="button" aria-label="Открыть меню">☰</button><div><p className="page-eyebrow">{activeTab}</p><h1>Добрый день, {data.profileName.split(" ")[0]} <span>✦</span></h1></div><div className="topbar-actions"><button aria-label="Уведомления" className="icon-button notification" type="button">♢</button><button className="add-student" onClick={() => setIsStudentFormOpen(!isStudentFormOpen)} type="button">+ Пригласить ученика</button></div></header>
-
-        <div className="teacher-grid">
-          <section className="content-main">
-            <div className="overview-intro"><div><h2>Ваш день <em>сегодня</em></h2><p>Управляйте учениками, занятиями и заданиями в одном месте.</p></div><p className="today-date">Учеников<br /><strong>{data.students.length}</strong></p></div>
-            {isStudentFormOpen && <form className="inline-form" onSubmit={handleStudent}><input aria-label="Почта ученика" name="email" placeholder="Почта ученика" required type="email" /><button className="primary-button small" name="mode" type="submit" value="link">Создать ссылку</button><button className="subtle-button" name="mode" type="submit" value="existing">Добавить существующий</button></form>}{inviteLink && <div className="invite-link"><p>Одноразовая ссылка для ученика:</p><textarea aria-label="Ссылка для приглашения" readOnly value={inviteLink} /><button className="subtle-button" onClick={() => navigator.clipboard.writeText(inviteLink)} type="button">Скопировать ссылку</button></div>}
-            <section className="stat-grid"><article><span className="stat-icon mint">◉</span><div><strong>{data.students.length}</strong><p>Активных учеников</p></div></article><article><span className="stat-icon orange">□</span><div><strong>{upcomingLessons.length}</strong><p>Ближайших занятий</p></div></article><article><span className="stat-icon lilac">✓</span><div><strong>{completedTasks}</strong><p>Работ проверено</p></div></article></section>
-
-            <section className="panel schedule-panel"><div className="panel-heading"><div><p className="section-label">Расписание</p><h3>Ближайшие занятия</h3></div>{selectedStudent && <button className="primary-button small" onClick={() => setIsLessonFormOpen(!isLessonFormOpen)} type="button">+ Занятие</button>}</div>{isLessonFormOpen && selectedStudent && <form className="inline-form" onSubmit={handleAddLesson}><input aria-label="Название занятия" name="title" placeholder="Название занятия" required /><input aria-label="Начало занятия" name="startsAt" required type="datetime-local" /><input aria-label="Конец занятия" name="endsAt" required type="datetime-local" /><input aria-label="Ссылка Zoom" name="zoomUrl" placeholder="https://zoom.us/..." type="url" /><button className="primary-button small" type="submit">Создать</button></form>}<div className="lesson-list">{upcomingLessons.length === 0 && <p className="empty-state">Ближайших занятий пока нет.</p>}{upcomingLessons.map((lesson) => { const student = data.students.find((item) => item.id === lesson.studentId); return <article className={lesson.state === "cancelled" ? "lesson-row cancelled" : "lesson-row"} key={lesson.id}><time><strong>{new Date(lesson.startsAt).getDate()}</strong><span>{new Intl.DateTimeFormat("ru-RU", { month: "short", weekday: "short" }).format(new Date(lesson.startsAt))}</span></time><span className="lesson-time">{formatTime(lesson.startsAt)}<br /><small>{Math.round((new Date(lesson.endsAt).getTime() - new Date(lesson.startsAt).getTime()) / 60_000)} мин</small></span><div className="lesson-student"><span className="avatar avatar-peach">{initials(student?.name ?? "Ученик")}</span><span><strong>{student?.name ?? "Ученик"}</strong><small>{lesson.title}</small></span></div><div className="lesson-actions">{lesson.zoomUrl && <a className="zoom-link" href={lesson.zoomUrl} rel="noreferrer" target="_blank">Открыть Zoom ↗</a>}{lesson.state === "scheduled" && <button className="subtle-button" onClick={() => handleCancel(lesson.id)} type="button">Отменить</button>}</div></article>; })}</div></section>
-
-            <section className="panel work-panel"><div className="panel-heading"><div><p className="section-label">{selectedStudent?.name ?? "Ученики"}</p><h3>Домашние задания</h3></div>{selectedStudent && <button className="primary-button small" onClick={() => setIsTaskFormOpen(!isTaskFormOpen)} type="button">+ Новое задание</button>}</div>{isTaskFormOpen && selectedStudent && <form className="inline-form" onSubmit={handleAddTask}><input aria-label="Название задания" name="title" placeholder="Название задания" required /><input aria-label="Описание задания" name="instructions" placeholder="Описание" /><input aria-label="Срок сдачи" name="dueAt" type="datetime-local" /><button className="primary-button small" type="submit">Добавить</button></form>}<div className="task-list">{!selectedStudent && <p className="empty-state">Добавьте ученика, чтобы создавать задания.</p>}{selectedStudent && selectedTasks.length === 0 && <p className="empty-state">Для этого ученика заданий пока нет.</p>}{selectedTasks.map((task) => <article className="task-row" key={task.id}><span className={task.submissionState === "reviewed" ? "task-state complete" : "task-state"}>{task.submissionState === "reviewed" ? "✓" : ""}</span><div><strong>{task.title}</strong><small>{task.dueAt ? `Сдать до ${formatDate(task.dueAt)}` : "Без срока"}</small></div><span className={task.submissionState === "reviewed" ? "status-badge done" : "status-badge"}>{task.submissionState === "reviewed" ? "Проверено" : task.submissionState === "submitted" ? "На проверке" : "В работе"}</span>{task.submissionState === "submitted" && task.submissionId && <button className="subtle-button" onClick={() => handleReview(task.submissionId!)} type="button">Проверить</button>}</article>)}</div></section><section className="panel work-panel"><div className="panel-heading"><div><p className="section-label">{selectedStudent?.name ?? "Ученики"}</p><h3>Учебные материалы</h3></div>{selectedStudent && <button className="primary-button small" onClick={() => setIsMaterialFormOpen(!isMaterialFormOpen)} type="button">+ Загрузить</button>}</div>{isMaterialFormOpen && selectedStudent && <form className="inline-form" onSubmit={handleUploadMaterial}><input accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.mp4" aria-label="Учебный материал" name="attachment" required type="file" /><button className="primary-button small" type="submit">Загрузить</button></form>}<p className="empty-state">Загруженные материалы появятся в кабинете выбранного ученика.</p></section>{feedback && <p className="submission-success" role="status">{feedback}</p>}
-          </section>
-
-          <aside className="student-sidebar"><section className="student-selector panel"><div className="panel-heading"><div><p className="section-label">Ученики</p><h3>Мои ученики</h3></div></div><div className="student-list">{data.students.length === 0 && <p className="empty-state">Добавьте первого ученика.</p>}{data.students.map((student) => <button className={selectedStudentId === student.id ? "student-row selected" : "student-row"} key={student.id} onClick={() => setSelectedStudentId(student.id)} type="button"><span className="avatar avatar-peach">{initials(student.name)}</span><span><strong>{student.name}</strong><small>Ученик</small></span></button>)}</div></section><section className="chat-mini panel"><div className="panel-heading"><div><p className="section-label">Личные сообщения</p><h3>{selectedStudent ? `Чат с ${selectedStudent.name.split(" ")[0]}` : "Выберите ученика"}</h3></div><span className="online-label"><i /> чат</span></div><div className="chat-messages">{selectedStudent && selectedMessages.length === 0 && <p className="empty-state">Начните диалог.</p>}{selectedMessages.map((item) => <div className={item.incoming ? "message message-in" : "message message-out"} key={item.id}><p>{item.body}</p><small>{formatTime(item.createdAt)}</small></div>)}</div>{selectedConversation && <form className="message-form" onSubmit={handleMessage}><button aria-label="Прикрепить файл" type="button">+</button><input aria-label="Новое сообщение" onChange={(event) => setMessage(event.target.value)} placeholder="Написать сообщение..." value={message} /><button aria-label="Отправить сообщение" className="send-button" type="submit">↑</button></form>}</section></aside>
-        </div>
-      </section>
-    </main>
-  );
+  return <main className="app-shell"><aside className={isMenuOpen ? "sidebar sidebar-open" : "sidebar"}><Link className="brand" href="/"><span className="brand-mark">L</span><span>Lingua<span className="brand-dot">.</span></span></Link><div className="teacher-profile"><span className="avatar avatar-navy">{initials(data.profileName)}</span><div><strong>{data.profileName}</strong><span>Преподаватель</span></div></div><nav className="app-nav" aria-label="Разделы преподавателя">{navigation.map((item) => <button aria-current={activeTab === item.name ? "page" : undefined} className={activeTab === item.name ? "nav-active" : ""} key={item.name} onClick={() => selectTab(item.name)} type="button"><span>{item.icon}</span>{item.name}{item.count ? <i className="nav-count">{item.count}</i> : null}</button>)}</nav><div className="sidebar-bottom"><button onClick={() => setFeedback("Подсказка: выберите ученика, чтобы назначить занятие или создать задание.")} type="button"><span>?</span> Помощь</button><button onClick={signOut} type="button"><span>⇥</span> Выйти</button></div></aside><section className="app-content"><header className="topbar"><button aria-expanded={isMenuOpen} aria-label="Открыть меню" className="mobile-menu" onClick={() => setIsMenuOpen(!isMenuOpen)} type="button">☰</button><div><p className="page-eyebrow">{activeTab}</p><h1>Добрый день, {data.profileName.split(" ")[0]} <span>✦</span></h1></div><div className="topbar-actions"><button aria-label="Открыть сообщения" className="icon-button notification" onClick={() => selectTab("Сообщения")} type="button">♢</button><button className="add-student" onClick={() => setIsStudentFormOpen(!isStudentFormOpen)} type="button">+ Пригласить ученика</button></div></header><div className="teacher-grid"><section className="content-main">{isStudentFormOpen && <form className="inline-form invite-form" onSubmit={handleStudent}><input aria-label="Почта ученика" name="email" placeholder="Почта ученика" required type="email" /><button className="primary-button small" disabled={pendingAction === "student"} name="mode" type="submit" value="link">{pendingAction === "student" ? "Создаём..." : "Создать ссылку"}</button><button className="subtle-button" disabled={pendingAction === "student"} name="mode" type="submit" value="existing">Добавить существующий</button></form>}{inviteLink && <div className="invite-link"><p>Одноразовая ссылка для ученика:</p><textarea aria-label="Ссылка для приглашения" readOnly value={inviteLink} /><button className="subtle-button" onClick={() => navigator.clipboard.writeText(inviteLink).then(() => setFeedback("Ссылка скопирована."))} type="button">Скопировать ссылку</button></div>}{activeTab === "Обзор" && <><div className="overview-intro"><div><h2>Ваш день <em>сегодня</em></h2><p>Управляйте учениками, занятиями и заданиями в одном месте.</p></div><p className="today-date">Учеников<br /><strong>{data.students.length}</strong></p></div><section className="stat-grid"><article><span className="stat-icon mint">◉</span><div><strong>{data.students.length}</strong><p>Активных учеников</p></div></article><article><span className="stat-icon orange">□</span><div><strong>{upcomingLessons.length}</strong><p>Ближайших занятий</p></div></article><article><span className="stat-icon lilac">✓</span><div><strong>{waitingTasks}</strong><p>Работ на проверке</p></div></article></section>{schedulePanel({})}{assignmentPanel()}</>}{activeTab === "Ученики" && <><div className="section-intro"><p className="section-label">Работа с классом</p><h2>Ученики и их прогресс</h2><p>Выберите ученика — ниже появятся его задания и быстрые действия.</p></div>{studentPicker()}{assignmentPanel()}</>}{activeTab === "Расписание" && schedulePanel({ showAll: true })}{activeTab === "Материалы" && materialsPanel()}{activeTab === "Сообщения" && messagesPanel()}{feedback && <p className="submission-success dashboard-feedback" role="status">{feedback}</p>}</section>{activeTab === "Обзор" && <aside className="student-sidebar">{studentPicker()}{messagesPanel()}</aside>}{activeTab !== "Обзор" && activeTab !== "Ученики" && <aside className="student-sidebar">{studentPicker()}{materialsPanel()}</aside>}</div></section></main>;
 }

@@ -9,7 +9,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid credentials." }, { status: 400 });
   }
 
-  let response = NextResponse.json({ ok: true });
+  const response = NextResponse.json({ ok: true });
   const { url, publishableKey } = getSupabaseServerConfig();
   const supabase = createServerClient(url, publishableKey, {
     cookies: {

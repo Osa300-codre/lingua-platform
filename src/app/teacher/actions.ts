@@ -92,7 +92,7 @@ export async function inviteStudent(formData: FormData) {
     return { error: "Введите корректную почту ученика." };
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://linguaplatform.netlify.app";
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!siteUrl || !serviceRoleKey) {
     return { error: "Приглашения пока не настроены." };
@@ -106,7 +106,7 @@ export async function inviteStudent(formData: FormData) {
   }
 
   const { supabase } = await getTeacherClient();
-  const admin = createAdminClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey, {
+  const admin = createAdminClient(process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const { error: inviteError } = await admin.auth.admin.inviteUserByEmail(parsed.data.email, { redirectTo });
@@ -131,7 +131,7 @@ export async function createStudentInviteLink(formData: FormData) {
     return { error: "Введите корректную почту ученика.", link: null };
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://linguaplatform.netlify.app";
   const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!siteUrl || !serviceRoleKey) {
     return { error: "Создание ссылок пока не настроено.", link: null };
@@ -145,7 +145,7 @@ export async function createStudentInviteLink(formData: FormData) {
   }
 
   const { supabase } = await getTeacherClient();
-  const admin = createAdminClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey, {
+  const admin = createAdminClient(process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const { data, error: inviteError } = await admin.auth.admin.generateLink({

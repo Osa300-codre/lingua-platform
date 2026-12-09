@@ -108,7 +108,7 @@ for (const [label, options] of [
 for (const empty of [false, true]) {
   test(`dashboard excludes archived students' lessons, tasks and conversations (${empty ? "empty" : "nonempty"} roster)`, async () => {
     const tables = {
-      profiles: [{ id: teacherId, full_name: "Teacher" }, { id: studentId, full_name: "Active student" }],
+      profiles: [{ id: teacherId, full_name: "Teacher", role: "teacher" }, { id: studentId, full_name: "Active student", role: "student" }],
       students: empty ? [] : [{ id: studentId, teacher_id: teacherId, status: "active" }],
       lessons: [studentId, otherStudentId].map((id) => ({ id: `lesson-${id}`, student_id: id, teacher_id: teacherId })),
       homework_assignments: [studentId, otherStudentId].map((id) => ({ id: `task-${id}`, student_id: id, teacher_id: teacherId })),

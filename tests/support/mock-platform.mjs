@@ -7,7 +7,7 @@ export const ids = {
   chat: "55555555-5555-4555-8555-555555555555", submission: "66666666-6666-4666-8666-666666666666",
 };
 export function startMock(port = 3298) {
-  let tables, uploaded;
+  let tables, uploaded, authUsers, invitations;
   let failure = "";
   const mutations = [];
   function reset(empty = false) {
@@ -23,10 +23,15 @@ export function startMock(port = 3298) {
       messages: empty ? [] : [{ id: randomUUID(), conversation_id: ids.chat, sender_id: ids.teacher, body: "Добро пожаловать! Здесь можно задать вопросы по занятиям.", created_at: new Date().toISOString() }, { id: randomUUID(), conversation_id: ids.chat, sender_id: ids.student, body: "Спасибо! " + "VeryLongMessage".repeat(18), created_at: new Date().toISOString() }],
       file_assets: empty ? [] : [{ id: randomUUID(), student_id: ids.student, assignment_id: null, submission_id: null, bucket: "study-materials", object_path: `${ids.student}/material.pdf`, original_name: "УчебныйМатериалСОченьДлиннымНазваниемБезПробеловДляПроверкиМобильнойВерсии.pdf", mime_type: "application/pdf", byte_size: 500 }, { id: randomUUID(), student_id: ids.student, assignment_id: ids.task, submission_id: ids.submission, bucket: "homework-submissions", object_path: `${ids.student}/homework.pdf`, original_name: "Моя домашняя работа.pdf", mime_type: "application/pdf", byte_size: 500 }],
     };
-    uploaded = new Map(); failure = ""; mutations.length = 0;
+    uploaded = new Map(); invitations = new Map(); failure = ""; mutations.length = 0;
+    authUsers = new Map([
+      [ids.teacher, { id: ids.teacher, email: "teacher@example.test", email_confirmed_at: new Date().toISOString() }],
+      [ids.student, { id: ids.student, email: "student@example.test", email_confirmed_at: new Date().toISOString() }],
+      [ids.second, { id: ids.second, email: "second@example.test" }],
+    ]);
   }
   reset();
-  const user = id => ({ id, aud: "authenticated", role: "authenticated", email: id === ids.teacher ? "teacher@example.test" : "student@example.test", app_metadata: { provider: "email", providers: ["email"] }, user_metadata: {}, created_at: new Date().toISOString() });
+  const user = id => ({ id, aud: "authenticated", role: "authenticated", app_metadata: { provider: "email", providers: ["email"] }, user_metadata: {}, created_at: new Date().toISOString(), ...authUsers.get(id) });
   const jwt = id => `${Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url")}.${Buffer.from(JSON.stringify({ sub: id, aud: "authenticated", role: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 })).toString("base64url")}.fixture`;
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
@@ -43,15 +48,43 @@ export function startMock(port = 3298) {
     if (url.pathname === "/__test/reset") { reset(Boolean(body.empty)); return reply({ ok: true }); }
     if (url.pathname === "/__test/fail") { failure = body.table; return reply({ ok: true }); }
     if (url.pathname === "/__test/state") return reply({ tables, mutations });
-    if (url.pathname === "/auth/v1/user") return reply(user(authId));
+    if (url.pathname === "/auth/v1/user") {
+      if (req.method === "PUT") mutations.push({ table: "auth-password", userId: authId });
+      return reply(user(authId));
+    }
+    if (url.pathname.startsWith("/auth/v1/admin/users/")) {
+      const id = url.pathname.split("/").at(-1);
+      return authUsers.has(id) ? reply(user(id)) : reply({ message: "User not found" }, 404);
+    }
     if (url.pathname === "/auth/v1/token") {
       if (body.password === "wrong-password") return reply({ error: "invalid_grant", error_description: "Invalid login credentials" }, 400);
-      const id = body.email?.startsWith("student") ? ids.student : ids.teacher;
+      const id = [...authUsers.values()].find(item => item.email === body.email)?.id ?? ids.teacher;
       return reply({ access_token: jwt(id), refresh_token: "fixture-refresh", token_type: "bearer", expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: user(id) });
     }
     if (url.pathname === "/auth/v1/logout" || url.pathname === "/auth/v1/recover") return reply({});
-    if (url.pathname === "/auth/v1/admin/generate_link") return reply({ ...user(ids.second), action_link: "https://example.test/verify", hashed_token: "fixture-hash", verification_type: "invite", redirect_to: body.redirect_to });
-    if (url.pathname === "/auth/v1/verify") return reply({ access_token: jwt(ids.second), refresh_token: "fixture-refresh", token_type: "bearer", expires_in: 3600, user: user(ids.second) });
+    if (url.pathname === "/auth/v1/admin/generate_link") {
+      let account = [...authUsers.values()].find(item => item.email === body.email);
+      if (body.type === "invite" && account?.email_confirmed_at) return reply({ code: "email_exists", message: "User already registered" }, 422);
+      if (!account && body.type !== "invite") return reply({ message: "User not found" }, 404);
+      if (!account) {
+        account = { id: randomUUID(), email: body.email };
+        authUsers.set(account.id, account);
+        tables.profiles.push({ id: account.id, role: "student", full_name: body.email.split("@")[0] });
+      }
+      for (const invitation of invitations.values()) if (invitation.id === account.id) invitation.used = true;
+      const token = `fixture-hash-${randomUUID()}`;
+      invitations.set(token, { id: account.id, type: body.type, used: false });
+      mutations.push({ table: "auth-link", type: body.type, userId: account.id });
+      return reply({ ...user(account.id), action_link: "https://example.test/verify", hashed_token: token, verification_type: body.type, redirect_to: body.redirect_to });
+    }
+    if (url.pathname === "/auth/v1/verify") {
+      const invitation = invitations.get(body.token_hash);
+      if (!invitation || invitation.used || invitation.type !== body.type) return reply({ code: "otp_expired", message: "Token has expired or is invalid" }, 403);
+      invitation.used = true;
+      authUsers.get(invitation.id).email_confirmed_at = new Date().toISOString();
+      mutations.push({ table: "auth-verification", userId: invitation.id });
+      return reply({ access_token: jwt(invitation.id), refresh_token: "fixture-refresh", token_type: "bearer", expires_in: 3600, user: user(invitation.id) });
+    }
     if (url.pathname.startsWith("/storage/v1/")) {
       const base = `/storage/v1/object/upload/sign/`;
       if (url.pathname.startsWith(base)) {
@@ -69,9 +102,14 @@ export function startMock(port = 3298) {
       return reply({ ok: true });
     }
     if (url.pathname === "/rest/v1/rpc/add_student_to_roster") {
-      const id = body.target_email?.startsWith("student") ? ids.student : ids.second;
+      const account = [...authUsers.values()].find(item => item.email?.toLowerCase() === body.target_email?.toLowerCase());
+      if (!account) return reply({ message: "Student account not found" }, 400);
+      const id = account.id;
+      if (tables.profiles.find(item => item.id === id)?.role !== "student") return reply({ message: "The account is not a student" }, 400);
       const student = tables.students.find(item => item.id === id);
-      if (student) student.status = "active"; else tables.students.push({ id, teacher_id: ids.teacher, status: "active" });
+      if (student) { student.status = "active"; student.teacher_id = authId; }
+      else tables.students.push({ id, teacher_id: authId, status: "active" });
+      if (!tables.conversations.some(item => item.student_id === id)) tables.conversations.push({ id: randomUUID(), teacher_id: authId, student_id: id });
       mutations.push({ table: "roster" }); return reply({ id });
     }
     if (url.pathname === "/rest/v1/rpc/cancel_lesson") {

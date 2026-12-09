@@ -8,7 +8,7 @@ export default async function TeacherPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/");
   const results = await Promise.all([
-    supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
+    supabase.from("profiles").select("full_name, role").eq("id", user.id).maybeSingle(),
     supabase.from("students").select("id, status").eq("teacher_id", user.id).eq("status", "active"),
     supabase.from("lessons").select("id, student_id, title, starts_at, ends_at, state, zoom_url").eq("teacher_id", user.id).order("starts_at"),
     supabase.from("homework_assignments").select("id, student_id, title, instructions, due_at").eq("teacher_id", user.id).order("created_at", { ascending: false }),
@@ -16,6 +16,8 @@ export default async function TeacherPage() {
   ]);
   if (results.some(result => result.error)) throw new Error("Unable to load teacher workspace");
   const [{ data: profile }, { data: roster }, { data: allLessons }, { data: allAssignments }, { data: allConversations }] = results;
+  if (!profile) redirect("/?error=profile");
+  if (profile.role !== "teacher" && profile.role !== "admin") redirect("/student");
   const studentIds = (roster ?? []).map(student => student.id);
   const activeIds = new Set(studentIds);
   const lessons = (allLessons ?? []).filter(lesson => activeIds.has(lesson.student_id));

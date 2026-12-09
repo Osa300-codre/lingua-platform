@@ -8,7 +8,7 @@ export default async function StudentPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/");
   const first = await Promise.all([
-    supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
+    supabase.from("profiles").select("full_name, role").eq("id", user.id).maybeSingle(),
     supabase.from("students").select("teacher_id").eq("id", user.id).maybeSingle(),
     supabase.from("homework_assignments").select("id, title, instructions, due_at").eq("student_id", user.id).order("created_at", { ascending: false }),
     supabase.from("lessons").select("id, title, notes, zoom_url, starts_at, ends_at, state").eq("student_id", user.id).order("starts_at"),
@@ -17,6 +17,8 @@ export default async function StudentPage() {
   ]);
   if (first.some(result => result.error)) throw new Error("Unable to load student workspace");
   const [{ data: profile }, { data: student }, { data: assignments }, { data: lessons }, { data: conversation }, { data: assets }] = first;
+  if (!profile) redirect("/?error=profile");
+  if (profile.role !== "student") redirect("/teacher");
   const assignmentIds = (assignments ?? []).map(assignment => assignment.id);
   const details = await Promise.all([
     assignmentIds.length ? supabase.from("homework_submissions").select("id, assignment_id, state, body").in("assignment_id", assignmentIds) : Promise.resolve({ data: [], error: null }),

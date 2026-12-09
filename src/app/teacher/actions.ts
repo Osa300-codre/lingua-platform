@@ -186,28 +186,55 @@ export async function createStudentInviteLink(formData: FormData) {
     return { error: "Неверно указан адрес сайта для приглашений.", link: null };
   }
 
-  const { supabase } = await getTeacherClient();
+  const { supabase, user } = await getTeacherClient();
+  if (parsed.data.email.toLowerCase() === user.email?.toLowerCase()) {
+    return { error: "Укажите почту ученика, а не преподавателя.", link: null };
+  }
   const admin = createAdminClient(process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL!, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
+
+  // The RPC both checks the student's role and restores an existing roster entry.
+  // Only its explicit "account not found" result permits creating a new account.
+  const existing = await supabase.rpc("add_student_to_roster", { target_email: parsed.data.email });
+  if (existing.error && existing.error.message !== "Student account not found") {
+    return { error: "Не удалось добавить ученика. Проверьте, что это почта ученика, а не преподавателя, и попробуйте ещё раз.", link: null };
+  }
+  let type: "invite" | "recovery" = "invite";
+  if (!existing.error) {
+    if (!existing.data?.id) {
+      return { error: "Не удалось проверить аккаунт ученика. Попробуйте ещё раз.", link: null };
+    }
+    const account = await admin.auth.admin.getUserById(existing.data.id);
+    if (account.error || !account.data.user) {
+      return { error: "Не удалось проверить аккаунт ученика. Попробуйте ещё раз.", link: null };
+    }
+    // A confirmed account cannot accept another invite. Issue a fresh recovery
+    // link instead, without resetting the password or sending an unsolicited email.
+    if (account.data.user.email_confirmed_at) type = "recovery";
+  }
   const { data, error: inviteError } = await admin.auth.admin.generateLink({
-    type: "invite",
+    type,
     email: parsed.data.email,
     options: { redirectTo },
   });
 
-  if (inviteError || !data.properties?.hashed_token) {
-    return { error: "Не удалось создать ссылку. Возможно, у ученика уже есть аккаунт.", link: null };
+  if (inviteError || !data.properties?.hashed_token || !data.user?.id) {
+    revalidatePath("/teacher");
+    return { error: "Не удалось создать ссылку для входа. Попробуйте ещё раз; существующий аккаунт ученика сохранён.", link: null };
   }
 
-  const { error: rosterError } = await supabase.rpc("add_student_to_roster", { target_email: parsed.data.email });
-  if (rosterError) {
-    return { error: "Ссылка создана, но ученика не удалось добавить в список.", link: null };
+  if (existing.error) {
+    const { error: rosterError } = await supabase.rpc("add_student_to_roster", { target_email: parsed.data.email });
+    if (rosterError) {
+      return { error: "Аккаунт создан, но ученика не удалось добавить в список. Нажмите «Добавить существующий».", link: null };
+    }
   }
 
   const link = new URL("/auth/callback", siteUrl);
   link.searchParams.set("token_hash", data.properties.hashed_token);
-  link.searchParams.set("type", "invite");
+  link.searchParams.set("type", type);
+  link.searchParams.set("student_id", data.user.id);
   revalidatePath("/teacher");
   return { error: null, link: link.toString() };
 }

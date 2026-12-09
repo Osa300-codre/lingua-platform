@@ -55,6 +55,8 @@ for (const width of [320, 390, 768, 1024, 1440]) {
     await page.screenshot({ path: info.outputPath(`login-${width}.png`), fullPage: true });
     if (width < 700) expect(await page.locator('input[name="email"]').evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(16);
     await page.getByRole("button", { name: "Не помню пароль" }).click(); await noOverflow(page);
+    await page.goto("/auth/confirm?token_hash=preview-only&type=invite"); await noOverflow(page);
+    await expect(page.getByRole("button", { name: "Продолжить в кабинет" })).toBeVisible();
     await page.goto("/auth/set-password"); await noOverflow(page);
     await page.goto("/missing-page"); await expect(page.getByText("Страница не найдена", { exact: true })).toBeVisible(); await noOverflow(page);
   });
@@ -148,9 +150,107 @@ test("empty roster, invitation and invalid-link feedback", async ({ page }) => {
   await page.locator(".add-student").click();
   await page.getByLabel("Электронная почта ученика").fill("new@example.test");
   await page.getByRole("button", { name: "Создать ссылку", exact: true }).click();
-  await expect(page.getByLabel("Ссылка для приглашения")).toHaveValue("https://example.test/auth/callback?token_hash=fixture-hash&type=invite");
+  await expect(page.getByLabel("Ссылка для приглашения")).toHaveValue(/^https:\/\/example\.test\/auth\/callback\?token_hash=fixture-hash-[\w-]+&type=invite&student_id=[\w-]+$/);
   await page.goto("/auth/callback?type=invalid&token_hash=invalid");
   await expect(page.locator(".auth-error")).toContainText("Ссылка недействительна");
+});
+
+async function createAccessLink(page: Page, email: string) {
+  await page.getByRole("button", { name: "Пригласить ученика", exact: true }).first().click();
+  await page.getByLabel("Электронная почта ученика").fill(email);
+  await page.getByRole("button", { name: "Создать ссылку", exact: true }).click();
+  const field = page.getByLabel("Ссылка для приглашения");
+  await expect(field).toBeVisible();
+  const link = new URL(await field.inputValue());
+  return { path: link.pathname + link.search, type: link.searchParams.get("type"), studentId: link.searchParams.get("student_id") };
+}
+
+test("invitation previews do not consume the link; confirmation switches accounts and reopening resumes", async ({ page }) => {
+  await reset(page); await page.setViewportSize({ width: 390, height: 844 }); await login(page, "teacher");
+  const link = await createAccessLink(page, "new@example.test");
+  expect(link.type).toBe("invite");
+  await page.request.get(link.path);
+  await page.request.head(link.path);
+  let state = await (await page.request.get("http://127.0.0.1:3298/__test/state")).json();
+  expect(state.mutations.filter((item: { table: string }) => item.table === "auth-verification")).toHaveLength(0);
+  expect(state.tables.students.some((item: { id: string }) => item.id === link.studentId)).toBeTruthy();
+  await page.goto(link.path);
+  await expect(page).toHaveURL(/\/auth\/confirm\?/);
+  await noOverflow(page);
+  await page.getByRole("button", { name: "Продолжить в кабинет" }).click();
+  await expect(page).toHaveURL(/\/auth\/set-password$/);
+  await page.getByLabel("Новый пароль", { exact: true }).fill("FixturePassword8!");
+  await page.getByLabel("Повторите пароль", { exact: true }).fill("FixturePassword8!");
+  await page.getByRole("button", { name: "Продолжить", exact: true }).click();
+  await expect(page).toHaveURL(/\/student$/);
+  await expect(page.locator(".topbar h1")).toHaveText("Главная");
+  state = await (await page.request.get("http://127.0.0.1:3298/__test/state")).json();
+  expect(state.mutations.find((item: { table: string }) => item.table === "auth-password").userId).toBe(link.studentId);
+  await page.goto(link.path);
+  await expect(page).toHaveURL(/\/auth\/set-password$/);
+  state = await (await page.request.get("http://127.0.0.1:3298/__test/state")).json();
+  expect(state.mutations.filter((item: { table: string }) => item.table === "auth-verification")).toHaveLength(1);
+  await page.goto("/teacher"); await expect(page).toHaveURL(/\/student$/);
+});
+
+test("a confirmed student's existing account receives a fresh recovery link", async ({ page }) => {
+  await reset(page); await login(page, "teacher");
+  const link = await createAccessLink(page, "student@example.test");
+  expect(link.type).toBe("recovery");
+  await page.goto(link.path);
+  await expect(page.getByRole("heading", { name: "Вернёмся к занятиям", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Продолжить в кабинет" }).click();
+  await expect(page).toHaveURL(/\/auth\/set-password$/);
+  await page.getByLabel("Новый пароль", { exact: true }).fill("RecoveredPassword8!");
+  await page.getByLabel("Повторите пароль", { exact: true }).fill("RecoveredPassword8!");
+  await page.getByRole("button", { name: "Продолжить", exact: true }).click();
+  await expect(page).toHaveURL(/\/student$/);
+  await navigate(page, "Домашние задания");
+  await expect(page.locator(".submission-preview")).toContainText("I have finished my homework.");
+});
+
+test("confirmation works without JavaScript and still sets the student session", async ({ page, browser }) => {
+  await reset(page); await login(page, "teacher");
+  const link = await createAccessLink(page, "new-nojs@example.test");
+  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 844 } });
+  try {
+    const recipient = await context.newPage();
+    await recipient.goto(new URL(link.path, page.url()).toString());
+    await noOverflow(recipient);
+    await recipient.getByRole("button", { name: "Продолжить в кабинет" }).click();
+    await expect(recipient).toHaveURL(/\/auth\/set-password$/);
+    await expect(recipient.getByRole("heading", { name: "Создайте пароль", exact: true })).toBeVisible();
+    const state = await (await page.request.get("http://127.0.0.1:3298/__test/state")).json();
+    expect(state.mutations.filter((item: { table: string }) => item.table === "auth-verification")).toHaveLength(1);
+  } finally { await context.close(); }
+});
+
+test("a used invitation is rejected in a different browser, without admitting the wrong account", async ({ page, browser }) => {
+  await reset(page); await login(page, "teacher");
+  const link = await createAccessLink(page, "new-once@example.test");
+  await page.goto(link.path);
+  await page.getByRole("button", { name: "Продолжить в кабинет" }).click();
+  await expect(page).toHaveURL(/\/auth\/set-password$/);
+  const context = await browser.newContext();
+  try {
+    const other = await context.newPage();
+    await other.goto(new URL(link.path, page.url()).toString());
+    await other.getByRole("button", { name: "Продолжить в кабинет" }).click();
+    await expect(other.locator(".auth-error")).toContainText("Ссылка недействительна");
+    await other.goto(new URL("/student", page.url()).toString());
+    await expect(other).toHaveURL(/\/$/);
+  } finally { await context.close(); }
+});
+
+test("a teacher session is preserved when an invalid invitation is confirmed", async ({ page }) => {
+  await reset(page); await login(page, "teacher");
+  await page.goto("/auth/callback?token_hash=invalid&type=invite&student_id=22222222-2222-4222-8222-222222222222");
+  await page.getByRole("button", { name: "Продолжить в кабинет" }).click();
+  await expect(page.locator(".auth-error")).toContainText("Ссылка недействительна");
+  await page.goto("/api/auth/redirect");
+  await expect(page).toHaveURL(/\/teacher$/);
+  await page.goto("/student");
+  await expect(page).toHaveURL(/\/teacher$/);
 });
 
 test.describe("touch devices", () => {

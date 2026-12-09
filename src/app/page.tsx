@@ -38,7 +38,7 @@ export default function Home() {
         return;
       }
 
-      window.location.assign("/auth/redirect");
+      window.location.assign("/api/auth/redirect");
     } catch {
       setLoginError("Сервер не отвечает. Проверьте соединение и попробуйте ещё раз.");
       setIsSubmitting(false);

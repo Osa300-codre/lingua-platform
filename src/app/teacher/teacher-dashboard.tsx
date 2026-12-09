@@ -3,7 +3,6 @@
 import { FormEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/client";
 import { addStudentToRoster, cancelTeacherLesson, createAssignment, createLesson, createStudentInviteLink, reviewHomework, sendTeacherMessage, uploadStudyMaterial } from "./actions";
 
 export type TeacherDashboardData = {
@@ -30,7 +29,6 @@ function formatTime(value: string) {
 
 export default function TeacherDashboard({ data }: { data: TeacherDashboardData }) {
   const router = useRouter();
-  const supabase = createClient();
   const [selectedStudentId, setSelectedStudentId] = useState(data.students[0]?.id ?? null);
   const [activeTab, setActiveTab] = useState("Обзор");
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -49,9 +47,8 @@ export default function TeacherDashboard({ data }: { data: TeacherDashboardData 
   const upcomingLessons = data.lessons.filter((lesson) => new Date(lesson.startsAt) >= new Date()).slice(0, 5);
 
   async function signOut() {
-    await supabase.auth.signOut();
-    router.replace("/");
-    router.refresh();
+    await fetch("/api/auth/sign-out", { method: "POST" });
+    window.location.assign("/");
   }
 
   async function handleStudent(event: FormEvent<HTMLFormElement>) {

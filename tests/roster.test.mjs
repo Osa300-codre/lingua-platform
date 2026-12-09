@@ -114,6 +114,7 @@ for (const empty of [false, true]) {
       homework_assignments: [studentId, otherStudentId].map((id) => ({ id: `task-${id}`, student_id: id, teacher_id: teacherId })),
       conversations: [studentId, otherStudentId].map((id) => ({ id: `chat-${id}`, student_id: id, teacher_id: teacherId })),
       homework_submissions: [], messages: [], file_assets: [],
+      learning_profiles: [], lesson_packages: [], lesson_package_balances: [], vocabulary_entries: [], learning_grades: [], resource_links: [],
     };
     const { default: page } = loadModule("src/app/teacher/page.tsx", {
       "next/navigation": { redirect() { throw new Error("Unexpected redirect"); } },

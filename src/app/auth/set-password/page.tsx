@@ -1,10 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { FormEvent, useState } from "react";
+import { FormEvent, useState, useSyncExternalStore } from "react";
+
+const subscribe = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
 
 export default function SetPasswordPage() {
   const router = useRouter();
+  // Do not accept input before React can preserve controlled field values.
+  const ready = useSyncExternalStore(subscribe, clientReady, serverReady);
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -57,9 +63,9 @@ export default function SetPasswordPage() {
           <h2>Создайте пароль</h2>
           <p className="auth-description">Он нужен только вам. Не передавайте его преподавателю или другим ученикам.</p>
           <form className="login-form" onSubmit={handleSubmit}>
-            <label>Новый пароль<input autoComplete="new-password" onChange={(event) => setPassword(event.target.value)} required type="password" value={password} /></label>
-            <label>Повторите пароль<input autoComplete="new-password" onChange={(event) => setConfirmation(event.target.value)} required type="password" value={confirmation} /></label>
-            <button className="primary-button login-button" disabled={isSubmitting} type="submit">{isSubmitting ? "Сохраняем..." : "Продолжить"}</button>
+            <label>Новый пароль<input autoComplete="new-password" disabled={!ready || isSubmitting} onChange={(event) => setPassword(event.target.value)} required type="password" value={password} /></label>
+            <label>Повторите пароль<input autoComplete="new-password" disabled={!ready || isSubmitting} onChange={(event) => setConfirmation(event.target.value)} required type="password" value={confirmation} /></label>
+            <button className="primary-button login-button" disabled={!ready || isSubmitting} type="submit">{isSubmitting ? "Сохраняем..." : "Продолжить"}</button>
             {errorMessage && <p className="auth-error" role="alert">{errorMessage}</p>}
           </form>
         </div>

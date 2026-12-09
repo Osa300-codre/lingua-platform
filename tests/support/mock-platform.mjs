@@ -21,8 +21,14 @@ export function startMock(port = 3298) {
       homework_submissions: empty ? [] : [{ id: ids.submission, assignment_id: ids.task, student_id: ids.student, state: "submitted", body: "I have finished my homework.\nСпасибо за интересное задание!" }],
       conversations: empty ? [] : [{ id: ids.chat, student_id: ids.student, teacher_id: ids.teacher }],
       messages: empty ? [] : [{ id: randomUUID(), conversation_id: ids.chat, sender_id: ids.teacher, body: "Добро пожаловать! Здесь можно задать вопросы по занятиям.", created_at: new Date().toISOString() }, { id: randomUUID(), conversation_id: ids.chat, sender_id: ids.student, body: "Спасибо! " + "VeryLongMessage".repeat(18), created_at: new Date().toISOString() }],
+      learning_profiles: empty ? [] : [{ student_id: ids.student, level: "B1 · Intermediate", telegram_url: "https://t.me/tutor_test", grammar: 65, vocabulary: 72, listening: 60, speaking: null }],
+      lesson_packages: empty ? [] : [{ id: "77777777-7777-4777-8777-777777777777", student_id: ids.student, total_lessons: 8, paid_amount: 12000, paid_on: "2026-12-01", created_at: "2026-12-01T12:00:00Z" }],
+      vocabulary_entries: empty ? [] : [{ id: randomUUID(), student_id: ids.student, word: "look forward to", translation: "с нетерпением ждать", created_at: future }],
+      learning_grades: empty ? [] : [{ id: randomUUID(), student_id: ids.student, title: "РазговорнаяПрактикаСОченьДлиннымНазваниемБезПробеловДляПроверкиПереносов", score: 8, maximum: 10, graded_on: "2026-12-01" }],
+      resource_links: empty ? [] : [{ id: randomUUID(), student_id: ids.student, title: "ПодкастОПутешествияхСОченьДлиннымНазваниемБезПробеловДляПроверкиПереносов", url: "https://example.test/podcast", kind: "audio", created_at: future }],
       file_assets: empty ? [] : [{ id: randomUUID(), student_id: ids.student, assignment_id: null, submission_id: null, bucket: "study-materials", object_path: `${ids.student}/material.pdf`, original_name: "УчебныйМатериалСОченьДлиннымНазваниемБезПробеловДляПроверкиМобильнойВерсии.pdf", mime_type: "application/pdf", byte_size: 500 }, { id: randomUUID(), student_id: ids.student, assignment_id: ids.task, submission_id: ids.submission, bucket: "homework-submissions", object_path: `${ids.student}/homework.pdf`, original_name: "Моя домашняя работа.pdf", mime_type: "application/pdf", byte_size: 500 }],
     };
+    if (!empty) tables.lessons.push({ id: "88888888-8888-4888-8888-888888888888", student_id: ids.student, teacher_id: ids.teacher, title: "Прошедший урок для подтверждения", notes: "", starts_at: new Date(Date.now() - 2 * 3_600_000).toISOString(), ends_at: new Date(Date.now() - 3_600_000).toISOString(), state: "scheduled", zoom_url: null, package_id: null, completed_at: null });
     uploaded = new Map(); invitations = new Map(); failure = ""; mutations.length = 0;
     authUsers = new Map([
       [ids.teacher, { id: ids.teacher, email: "teacher@example.test", email_confirmed_at: new Date().toISOString() }],
@@ -116,16 +122,37 @@ export function startMock(port = 3298) {
       const lesson = tables.lessons.find(item => item.id === body.target_lesson_id); lesson.state = "cancelled";
       mutations.push({ table: "lessons" }); return reply(lesson);
     }
+    if (url.pathname === "/rest/v1/rpc/set_lesson_completion") {
+      const lesson = tables.lessons.find(item => item.id === body.target_lesson_id);
+      if (!lesson || lesson.teacher_id !== authId) return reply({ message: "Not authorized" }, 403);
+      if (body.is_completed && lesson.state === "scheduled") {
+        if (new Date(lesson.starts_at) > new Date()) return reply({ message: "Lesson has not started" }, 400);
+        const available = [...tables.lesson_packages].sort((a, b) => a.created_at.localeCompare(b.created_at)).find(item => item.student_id === lesson.student_id && item.total_lessons > tables.lessons.filter(row => row.package_id === item.id && row.state === "completed").length);
+        if (!available) return reply({ message: "No lesson credits" }, 400);
+        Object.assign(lesson, { state: "completed", package_id: available.id, completed_at: new Date().toISOString() });
+      } else if (!body.is_completed && lesson.state === "completed") Object.assign(lesson, { state: "scheduled", package_id: null, completed_at: null });
+      mutations.push({ table: "lesson-completion" }); return reply(null);
+    }
     if (url.pathname.startsWith("/rest/v1/")) {
       const table = url.pathname.split("/").at(-1);
-      if (!tables[table]) return reply({ message: `Unknown table ${table}` }, 500);
+      const source = table === "lesson_package_balances" ? tables.lesson_packages.map(item => ({ ...item, used: tables.lessons.filter(row => row.package_id === item.id && row.state === "completed").length })) : tables[table];
+      if (!source) return reply({ message: `Unknown table ${table}` }, 500);
       if (failure === table) { failure = ""; return reply({ message: "Simulated failure" }, 503); }
-      let rows = tables[table].filter(row => [...url.searchParams].every(([key, value]) => value.startsWith("eq.") ? String(row[key]) === value.slice(3) : value.startsWith("in.") ? value.slice(4, -1).split(",").includes(String(row[key])) : true));
+      let rows = source.filter(row => [...url.searchParams].every(([key, value]) => value.startsWith("eq.") ? String(row[key]) === value.slice(3) : value.startsWith("in.") ? value.slice(4, -1).split(",").includes(String(row[key])) : true));
       if (req.method === "POST") {
-        const row = { id: randomUUID(), state: table === "homework_submissions" ? "submitted" : "scheduled", created_at: new Date().toISOString(), ...body };
-        tables[table].push(row); rows = [row]; mutations.push({ table, bodyBytes: raw.length });
+        const key = url.searchParams.get("on_conflict") || "id";
+        const existing = body[key] && tables[table].find(item => item[key] === body[key]);
+        if (existing) {
+          if (!req.headers.prefer?.includes("resolution=ignore-duplicates")) Object.assign(existing, body);
+          rows = [existing];
+        } else {
+          const row = { id: randomUUID(), state: table === "homework_submissions" ? "submitted" : "scheduled", created_at: new Date().toISOString(), ...body };
+          tables[table].push(row); rows = [row];
+        }
+        mutations.push({ table, bodyBytes: raw.length });
       }
       if (req.method === "PATCH") { rows.forEach(row => Object.assign(row, body)); mutations.push({ table, bodyBytes: raw.length }); }
+      if (req.method === "DELETE") { tables[table] = tables[table].filter(row => !rows.includes(row)); mutations.push({ table }); }
       const order = url.searchParams.get("order");
       if (order) { const [field, direction] = order.split("."); rows = [...rows].sort((a, b) => String(a[field] ?? "").localeCompare(String(b[field] ?? "")) * (direction === "desc" ? -1 : 1)); }
       if (url.searchParams.has("limit")) rows = rows.slice(0, Number(url.searchParams.get("limit")));

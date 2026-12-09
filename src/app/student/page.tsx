@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { signAssets } from "@/lib/supabase/files";
+import { loadLearningData } from "@/lib/learning";
 import StudentDashboard, { type StudentDashboardData } from "./student-dashboard";
 
 export default async function StudentPage() {
@@ -30,6 +31,7 @@ export default async function StudentPage() {
   const files = await signAssets(supabase, assets ?? []);
   const submissionByAssignment = new Map((submissions ?? []).map(submission => [submission.assignment_id, submission]));
   const data: StudentDashboardData = {
+    learning: await loadLearningData(supabase, [user.id]),
     now: new Date().toISOString(), studentId: user.id, profileName: profile?.full_name ?? "Ученик", teacherName: teacher?.full_name ?? "Преподаватель", conversationId: conversation?.id ?? null,
     lessons: (lessons ?? []).map(lesson => ({ id: lesson.id, title: lesson.title, notes: lesson.notes, zoomUrl: lesson.zoom_url, startsAt: lesson.starts_at, endsAt: lesson.ends_at, state: lesson.state })),
     tasks: (assignments ?? []).map(assignment => {

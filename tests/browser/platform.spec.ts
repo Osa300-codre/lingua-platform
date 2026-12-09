@@ -1,8 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 
 const widths = [320, 360, 375, 390, 414, 480, 768, 959, 960, 1024, 1280, 1440, 1920];
-const teacherTabs = ["Обзор", "Ученики", "Расписание", "Материалы", "Сообщения"];
-const studentTabs = ["Главная", "Расписание", "Домашние задания", "Материалы", "Чат"];
+const teacherTabs = ["Обзор", "Ученики", "Расписание", "Материалы", "Прогресс", "Оплата", "Сообщения"];
+const studentTabs = ["Главная", "Расписание", "Домашние задания", "Материалы", "Прогресс", "Оплата", "Чат"];
 
 async function reset(page: Page, empty = false) {
   await page.request.post("http://127.0.0.1:3298/__test/reset", { data: { empty } });
@@ -39,7 +39,7 @@ for (const role of ["teacher", "student"] as const) {
       await login(page, role);
       for (const tab of role === "teacher" ? teacherTabs : studentTabs) {
         await navigate(page, tab); await noOverflow(page);
-        if ((width === 390 || width === 1440) && (tab === "Обзор" || tab === "Главная" || tab === "Сообщения" || tab === "Чат")) {
+        if ((width === 390 || width === 1440) && ["Обзор", "Главная", "Сообщения", "Чат", "Прогресс", "Оплата", "Материалы"].includes(tab)) {
           await page.screenshot({ path: info.outputPath(`${role}-${tab}-${width}.png`), fullPage: true });
         }
       }
@@ -269,6 +269,139 @@ test("a teacher session is preserved when an invalid invitation is confirmed", a
   await expect(page).toHaveURL(/\/teacher$/);
   await page.goto("/student");
   await expect(page).toHaveURL(/\/teacher$/);
+});
+
+test("payments, confirmation and undo update both accounts without charging twice", async ({ page, browser }, info) => {
+  await reset(page); await page.setViewportSize({ width: 390, height: 844 }); await login(page, "teacher");
+  const studentContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const student = await studentContext.newPage(); await login(student, "student");
+    await navigate(page, "Оплата");
+    const balance = page.locator(".payment-summary");
+    await expect(balance).toContainText("8 из 8");
+    await page.getByRole("button", { name: "Добавить оплату", exact: true }).click();
+    await page.getByLabel("Оплаченная сумма, ₽", { exact: true }).fill("6000");
+    await page.getByLabel("Количество уроков", { exact: true }).fill("4");
+    await noOverflow(page);
+    await page.getByRole("button", { name: "Сохранить оплату", exact: true }).click();
+    await expect(page.getByText("Оплата и уроки добавлены. Остаток обновлён.")).toBeVisible();
+    await expect(balance).toContainText("12 из 12");
+    await expect(balance).toContainText(/18\s*000/);
+    await navigate(page, "Расписание");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Урок проведён", exact: true }).click();
+    await expect(page.getByText("Урок подтверждён. Остаток занятий уменьшен на 1.")).toBeVisible();
+    await expect(page.locator(".payment-summary")).toContainText("11 из 12");
+    await expect(page.getByRole("button", { name: "Отменить отметку", exact: true })).toBeVisible();
+    await navigate(student, "Оплата");
+    await expect(student.locator(".payment-summary")).toContainText("11 из 12", { timeout: 20_000 });
+    await expect(student.getByRole("button", { name: /Добавить оплату|Исправить/ })).toHaveCount(0);
+    await expect(student.locator(".payment-form")).toHaveCount(0);
+    await student.screenshot({ path: info.outputPath("student-payment-readonly.png"), fullPage: true });
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Отменить отметку", exact: true }).click();
+    await expect(page.locator(".payment-summary")).toContainText("12 из 12");
+    await navigate(page, "Оплата");
+    await page.getByRole("button", { name: "Исправить", exact: true }).first().click();
+    await page.getByLabel("Количество уроков", { exact: true }).fill("5");
+    await page.getByRole("button", { name: "Сохранить исправление", exact: true }).click();
+    await expect(balance).toContainText("13 из 13");
+    await page.screenshot({ path: info.outputPath("teacher-payments.png"), fullPage: true });
+    await page.getByRole("combobox", { name: "Выбрать ученика", exact: true }).selectOption({ index: 1 });
+    await expect(balance).toContainText("0 из 0");
+    await expect(page.locator(".payment-history .learning-row")).toHaveCount(0);
+  } finally { await studentContext.close(); }
+});
+
+test("teacher manages progress, grades, vocabulary and podcasts; student sees read-only data", async ({ page, browser }, info) => {
+  await reset(page); await page.setViewportSize({ width: 390, height: 844 }); await login(page, "teacher");
+  await navigate(page, "Прогресс");
+  await page.getByRole("button", { name: "Редактировать", exact: true }).click();
+  await page.getByRole("combobox", { name: "Уровень английского", exact: true }).selectOption("B2 · Upper-Intermediate");
+  await page.getByLabel("Говорение, %", { exact: true }).fill("75");
+  await noOverflow(page);
+  await page.getByRole("button", { name: "Сохранить прогресс", exact: true }).click();
+  await expect(page.getByRole("meter", { name: "Говорение", exact: true })).toHaveAttribute("value", "75");
+  await page.getByRole("button", { name: "Добавить оценку", exact: true }).click();
+  await page.getByLabel("Название работы", { exact: true }).fill("Speaking practice");
+  await page.getByLabel("Балл", { exact: true }).fill("9");
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(page.locator(".learning-row").filter({ hasText: "Speaking practice" })).toContainText("9/10");
+  await navigate(page, "Материалы");
+  await page.getByRole("button", { name: "Добавить слово", exact: true }).click();
+  await page.getByLabel("Слово или фраза", { exact: true }).fill("journey");
+  await page.getByLabel("Перевод", { exact: true }).fill("путешествие");
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(page.getByText("journey", { exact: true })).toBeVisible();
+  await page.getByPlaceholder("Найти слово или перевод…").fill("путешествие");
+  await expect(page.getByText("look forward to", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("journey", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Редактировать journey", exact: true }).click();
+  await page.getByLabel("Перевод", { exact: true }).fill("поездка");
+  await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await page.getByPlaceholder("Найти слово или перевод…").fill("");
+  await expect(page.getByText("поездка", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Добавить ссылку", exact: true }).click();
+  await page.getByLabel("Название материала", { exact: true }).fill("London podcast");
+  await page.getByLabel("Ссылка на материал", { exact: true }).fill("https://example.test/london");
+  await page.getByRole("combobox", { name: "Тип материала", exact: true }).selectOption("audio");
+  await noOverflow(page); await page.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await expect(page.getByRole("link", { name: "London podcast" })).toHaveAttribute("href", "https://example.test/london");
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  try {
+    const student = await context.newPage(); await login(student, "student");
+    await expect(student.getByRole("link", { name: /Telegram/ })).toHaveAttribute("href", "https://t.me/tutor_test");
+    await navigate(student, "Прогресс");
+    await expect(student.getByRole("meter", { name: "Говорение", exact: true })).toHaveAttribute("value", "75");
+    await expect(student.getByRole("button", { name: /Редактировать|Добавить оценку|Изменить|Удалить/ })).toHaveCount(0);
+    await student.screenshot({ path: info.outputPath("student-progress.png"), fullPage: true });
+    await navigate(student, "Материалы");
+    await expect(student.getByText("journey", { exact: true })).toBeVisible();
+    await expect(student.getByRole("link", { name: "London podcast" })).toBeVisible();
+    await expect(student.getByRole("button", { name: /Добавить слово|Добавить ссылку|Изменить|Удалить/ })).toHaveCount(0);
+  } finally { await context.close(); }
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Удалить journey", exact: true }).click();
+  await expect(page.getByText("journey", { exact: true })).toHaveCount(0);
+});
+
+test("payment failures preserve the entered values for retry", async ({ page }) => {
+  await reset(page); await login(page, "teacher"); await navigate(page, "Оплата");
+  await page.getByRole("button", { name: "Добавить оплату", exact: true }).click();
+  await page.getByLabel("Оплаченная сумма, ₽", { exact: true }).fill("4500");
+  await page.getByLabel("Количество уроков", { exact: true }).fill("3");
+  await page.request.post("http://127.0.0.1:3298/__test/fail", { data: { table: "lesson_packages" } });
+  await page.getByRole("button", { name: "Сохранить оплату", exact: true }).click();
+  await expect(page.locator(".notice-error")).toContainText("Не удалось сохранить оплату");
+  await expect(page.getByLabel("Оплаченная сумма, ₽", { exact: true })).toHaveValue("4500");
+  await page.getByRole("button", { name: "Сохранить оплату", exact: true }).click();
+  await expect(page.locator(".payment-summary")).toContainText("11 из 11");
+});
+
+for (const role of ["teacher", "student"] as const) {
+  test(`${role}: decorative city photograph loads and has visible attribution`, async ({ page }) => {
+    await reset(page); await login(page, role);
+    const image = page.locator(".city-photo img");
+    await image.scrollIntoViewIfNeeded();
+    await expect.poll(() => image.evaluate(el => (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    await expect(page.locator(".city-photo").getByRole("link", { name: "CC BY-SA 3.0", exact: true })).toBeVisible();
+  });
+}
+
+test("password fields wait for hydration and retain both values", async ({ page }) => {
+  let release!: () => void;
+  const scriptsReady = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/_next\/static\/.*\.js(?:\?|$)/, async route => { await scriptsReady; await route.continue(); });
+  try {
+    await page.goto("/auth/set-password", { waitUntil: "commit" });
+    await expect(page.getByLabel("Новый пароль", { exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Продолжить", exact: true })).toBeDisabled();
+    release();
+    await page.getByLabel("Новый пароль", { exact: true }).fill("HydrationSafePassword8!");
+    await page.getByLabel("Повторите пароль", { exact: true }).fill("HydrationSafePassword8!");
+    await expect(page.getByLabel("Новый пароль", { exact: true })).toHaveValue("HydrationSafePassword8!");
+    await expect(page.getByLabel("Повторите пароль", { exact: true })).toHaveValue("HydrationSafePassword8!");
+  } finally { release(); }
 });
 
 test.describe("touch devices", () => {

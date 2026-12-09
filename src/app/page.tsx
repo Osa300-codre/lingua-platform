@@ -1,11 +1,9 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 export default function Home() {
-  const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -40,7 +38,7 @@ export default function Home() {
         return;
       }
 
-      router.replace("/auth/redirect");
+      window.location.assign("/auth/redirect");
     } catch {
       setLoginError("Сервер не отвечает. Проверьте соединение и попробуйте ещё раз.");
       setIsSubmitting(false);

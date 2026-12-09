@@ -4,7 +4,7 @@ import { FormEvent, Suspense, useState } from "react";
 import Icon from "@/components/icon";
 import AuthHint from "@/components/auth-hint";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import Brand, { BrandName } from "@/components/brand";
 
 export default function Home() {
   const router = useRouter();
@@ -68,7 +68,7 @@ export default function Home() {
   return (
     <main className="auth-page">
       <section className="auth-intro">
-        <Link className="brand brand-light" href="/"><span className="brand-mark">L</span><span>Lingua<span className="brand-dot">.</span></span></Link>
+        <Brand light />
         <div className="auth-intro-copy">
           <p className="eyebrow-light"><span /> Личный кабинет</p>
           <h1>Учиться<br /> в своём <em>ритме.</em></h1>
@@ -78,7 +78,7 @@ export default function Home() {
         <div className="intro-orbit orbit-one" />
         <div className="intro-orbit orbit-two" />
         <div className="intro-card"><span className="online-dot" /> Ваше обучение<br /><strong>всегда под рукой</strong></div>
-        <p className="auth-footer">Lingua platform · 2026</p>
+        <p className="auth-footer"><BrandName /> · 2026</p>
       </section>
 
       <section className="auth-panel">

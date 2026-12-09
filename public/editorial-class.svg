@@ -1,28 +1,28 @@
 <svg width="1600" height="1200" viewBox="0 0 1600 1200" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="1600" height="1200" fill="#F8D7CE"/>
-  <rect x="0" y="0" width="570" height="1200" fill="#BDEED9"/>
-  <circle cx="1370" cy="899" r="330" fill="#FFE172"/>
-  <circle cx="416" cy="88" r="223" fill="#FF5E4D"/>
+  <rect width="1600" height="1200" fill="#FCE6EF"/>
+  <rect x="0" y="0" width="570" height="1200" fill="#FFF0F6"/>
+  <circle cx="1370" cy="899" r="330" fill="#F6D1E1"/>
+  <circle cx="416" cy="88" r="223" fill="#A93F6C"/>
   <g transform="rotate(7 917 575)">
-    <rect x="497" y="191" width="798" height="668" rx="34" fill="#232B5D"/>
-    <rect x="530" y="225" width="732" height="540" rx="13" fill="#FFFDF8"/>
-    <rect x="568" y="266" width="425" height="48" rx="24" fill="#D8E5FF"/>
-    <rect x="568" y="347" width="608" height="20" rx="10" fill="#E5DFD4"/>
-    <rect x="568" y="394" width="515" height="20" rx="10" fill="#E5DFD4"/>
-    <rect x="568" y="441" width="558" height="20" rx="10" fill="#E5DFD4"/>
-    <rect x="568" y="518" width="237" height="150" rx="18" fill="#FFE172"/>
-    <path d="M613 610L665 557L709 595L754 540" stroke="#232B5D" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="1127" cy="611" r="72" fill="#FF8A76"/>
-    <path d="M1091 617C1108 641 1142 641 1159 617" stroke="#232B5D" stroke-width="10" stroke-linecap="round"/>
-    <circle cx="1107" cy="589" r="7" fill="#232B5D"/><circle cx="1149" cy="589" r="7" fill="#232B5D"/>
-    <rect x="829" y="798" width="137" height="19" rx="9.5" fill="#FF5E4D"/>
+    <rect x="497" y="191" width="798" height="668" rx="34" fill="#704258"/>
+    <rect x="530" y="225" width="732" height="540" rx="13" fill="#FFFFFF"/>
+    <rect x="568" y="266" width="425" height="48" rx="24" fill="#F4DAE8"/>
+    <rect x="568" y="347" width="608" height="20" rx="10" fill="#EFDEE6"/>
+    <rect x="568" y="394" width="515" height="20" rx="10" fill="#EFDEE6"/>
+    <rect x="568" y="441" width="558" height="20" rx="10" fill="#EFDEE6"/>
+    <rect x="568" y="518" width="237" height="150" rx="18" fill="#F6D1E1"/>
+    <path d="M613 610L665 557L709 595L754 540" stroke="#704258" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="1127" cy="611" r="72" fill="#ECA6C0"/>
+    <path d="M1091 617C1108 641 1142 641 1159 617" stroke="#704258" stroke-width="10" stroke-linecap="round"/>
+    <circle cx="1107" cy="589" r="7" fill="#704258"/><circle cx="1149" cy="589" r="7" fill="#704258"/>
+    <rect x="829" y="798" width="137" height="19" rx="9.5" fill="#A93F6C"/>
   </g>
   <g transform="rotate(-10 314 761)">
-    <rect x="99" y="575" width="425" height="346" rx="12" fill="#FFFDF8"/>
-    <text x="138" y="694" fill="#232B5D" font-family="Arial, Helvetica, sans-serif" font-size="54" font-weight="800">ENGLISH</text>
-    <text x="138" y="759" fill="#232B5D" font-family="Georgia, serif" font-size="56" font-style="italic">is fun</text>
-    <rect x="138" y="803" width="204" height="21" rx="10" fill="#FF5E4D"/>
+    <rect x="99" y="575" width="425" height="346" rx="12" fill="#FFFFFF"/>
+    <text x="138" y="694" fill="#704258" font-family="Arial, Helvetica, sans-serif" font-size="54" font-weight="800">ENGLISH</text>
+    <text x="138" y="759" fill="#704258" font-family="Georgia, serif" font-size="56" font-style="italic">is fun</text>
+    <rect x="138" y="803" width="204" height="21" rx="10" fill="#A93F6C"/>
   </g>
-  <path d="M1342 247C1355 191 1383 156 1438 139C1383 122 1355 87 1342 31C1329 87 1301 122 1246 139C1301 156 1329 191 1342 247Z" fill="#232B5D"/>
-  <text x="106" y="1110" fill="#232B5D" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="800" letter-spacing="5">LANGUAGE CLUB</text>
+  <path d="M1342 247C1355 191 1383 156 1438 139C1383 122 1355 87 1342 31C1329 87 1301 122 1246 139C1301 156 1329 191 1342 247Z" fill="#704258"/>
+  <text x="106" y="1110" fill="#704258" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="800" letter-spacing="5">LANGUAGE CLUB</text>
 </svg>

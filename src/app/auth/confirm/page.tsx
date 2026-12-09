@@ -1,9 +1,10 @@
+import Brand, { BrandName } from "@/components/brand";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
-  title: "Подтверждение приглашения — Lingua",
+  title: "Подтверждение приглашения — Elinafaiko",
   referrer: "no-referrer",
   robots: { index: false, follow: false },
 };
@@ -29,9 +30,9 @@ export default async function ConfirmInvitation({ searchParams }: { searchParams
 
   return <main className="auth-page">
     <section className="auth-intro">
-      <div className="brand brand-light"><span className="brand-mark">L</span><span>Lingua<span className="brand-dot">.</span></span></div>
+      <Brand light />
       <div className="auth-intro-copy"><p className="eyebrow-light"><span /> Личный кабинет</p><h1>Всё готово<br /> к занятиям.</h1><p>Подтвердите переход, чтобы открыть свой кабинет и задать пароль.</p></div>
-      <p className="auth-footer">Lingua platform · 2026</p>
+      <p className="auth-footer"><BrandName /> · 2026</p>
     </section>
     <section className="auth-panel"><div className="auth-panel-inner">
       <p className="eyebrow">{type === "invite" ? "Приглашение ученика" : "Восстановление доступа"}</p>

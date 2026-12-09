@@ -1,5 +1,6 @@
 "use client";
 
+import Brand, { BrandName } from "@/components/brand";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState, useSyncExternalStore } from "react";
 
@@ -53,9 +54,9 @@ export default function SetPasswordPage() {
   return (
     <main className="auth-page">
       <section className="auth-intro">
-        <div className="brand brand-light"><span className="brand-mark">L</span><span>Lingua<span className="brand-dot">.</span></span></div>
+        <Brand light />
         <div className="auth-intro-copy"><p className="eyebrow-light"><span /> Приглашение</p><h1>Добро<br /> пожаловать.</h1><p>Придумайте пароль, чтобы войти в свой личный кабинет.</p></div>
-        <p className="auth-footer">Lingua platform · 2026</p>
+        <p className="auth-footer"><BrandName /> · 2026</p>
       </section>
       <section className="auth-panel">
         <div className="auth-panel-inner">

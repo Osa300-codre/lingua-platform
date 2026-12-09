@@ -1,35 +1,35 @@
 <svg width="1600" height="1200" viewBox="0 0 1600 1200" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="1600" height="1200" fill="#D8E5FF"/>
-  <circle cx="1324" cy="230" r="352" fill="#FFE172"/>
-  <circle cx="210" cy="1075" r="272" fill="#FF8A76"/>
-  <path d="M1040 0C1320 164 1468 443 1600 728V0H1040Z" fill="#AEEBD5"/>
+  <rect width="1600" height="1200" fill="#F4DAE8"/>
+  <circle cx="1324" cy="230" r="352" fill="#F6D1E1"/>
+  <circle cx="210" cy="1075" r="272" fill="#ECA6C0"/>
+  <path d="M1040 0C1320 164 1468 443 1600 728V0H1040Z" fill="#FFF0F6"/>
   <g transform="rotate(-7 870 560)">
-    <rect x="540" y="220" width="720" height="698" rx="22" fill="#FFFDF8"/>
-    <rect x="571" y="252" width="658" height="634" rx="12" fill="#232B5D"/>
-    <rect x="596" y="278" width="608" height="502" rx="8" fill="#9CC3E8"/>
+    <rect x="540" y="220" width="720" height="698" rx="22" fill="#FFFFFF"/>
+    <rect x="571" y="252" width="658" height="634" rx="12" fill="#704258"/>
+    <rect x="596" y="278" width="608" height="502" rx="8" fill="#F0C9DE"/>
     <circle cx="1063" cy="453" r="161" fill="#FFD2C7"/>
-    <path d="M916 732C928 607 1006 530 1100 530C1193 530 1263 611 1284 732H916Z" fill="#FF5E4D"/>
+    <path d="M916 732C928 607 1006 530 1100 530C1193 530 1263 611 1284 732H916Z" fill="#A93F6C"/>
     <path d="M966 452C966 363 1019 301 1103 301C1188 301 1242 365 1242 452C1242 504 1224 544 1192 572H1017C983 542 966 501 966 452Z" fill="#2A2141"/>
-    <circle cx="1058" cy="455" r="11" fill="#232B5D"/>
-    <circle cx="1150" cy="455" r="11" fill="#232B5D"/>
-    <path d="M1063 508C1092 527 1121 527 1150 508" stroke="#232B5D" stroke-width="12" stroke-linecap="round"/>
-    <rect x="838" y="811" width="169" height="24" rx="12" fill="#FF5E4D"/>
-    <rect x="1034" y="811" width="111" height="24" rx="12" fill="#FFE172"/>
+    <circle cx="1058" cy="455" r="11" fill="#704258"/>
+    <circle cx="1150" cy="455" r="11" fill="#704258"/>
+    <path d="M1063 508C1092 527 1121 527 1150 508" stroke="#704258" stroke-width="12" stroke-linecap="round"/>
+    <rect x="838" y="811" width="169" height="24" rx="12" fill="#A93F6C"/>
+    <rect x="1034" y="811" width="111" height="24" rx="12" fill="#F6D1E1"/>
   </g>
   <g transform="rotate(10 421 664)">
-    <rect x="141" y="465" width="532" height="372" rx="9" fill="#FFFDF8"/>
-    <path d="M178 504H634V797H178V504Z" fill="#FFE172"/>
-    <path d="M209 562H491" stroke="#232B5D" stroke-width="22" stroke-linecap="round"/>
-    <path d="M209 618H560" stroke="#232B5D" stroke-width="16" stroke-linecap="round"/>
-    <path d="M209 668H513" stroke="#232B5D" stroke-width="16" stroke-linecap="round"/>
-    <path d="M209 718H462" stroke="#232B5D" stroke-width="16" stroke-linecap="round"/>
-    <path d="M195 515L195 787" stroke="#FF5E4D" stroke-width="8"/>
+    <rect x="141" y="465" width="532" height="372" rx="9" fill="#FFFFFF"/>
+    <path d="M178 504H634V797H178V504Z" fill="#F6D1E1"/>
+    <path d="M209 562H491" stroke="#704258" stroke-width="22" stroke-linecap="round"/>
+    <path d="M209 618H560" stroke="#704258" stroke-width="16" stroke-linecap="round"/>
+    <path d="M209 668H513" stroke="#704258" stroke-width="16" stroke-linecap="round"/>
+    <path d="M209 718H462" stroke="#704258" stroke-width="16" stroke-linecap="round"/>
+    <path d="M195 515L195 787" stroke="#A93F6C" stroke-width="8"/>
   </g>
   <g transform="rotate(-16 1325 900)">
-    <rect x="1180" y="774" width="294" height="250" rx="18" fill="#FF5E4D"/>
-    <text x="1214" y="861" fill="#FFFDF8" font-family="Arial, Helvetica, sans-serif" font-size="44" font-weight="800">SPEAK</text>
-    <text x="1214" y="916" fill="#FFFDF8" font-family="Arial, Helvetica, sans-serif" font-size="44" font-weight="800">MORE</text>
-    <circle cx="1388" cy="958" r="31" fill="#FFE172"/>
+    <rect x="1180" y="774" width="294" height="250" rx="18" fill="#A93F6C"/>
+    <text x="1214" y="861" fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-size="44" font-weight="800">SPEAK</text>
+    <text x="1214" y="916" fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-size="44" font-weight="800">MORE</text>
+    <circle cx="1388" cy="958" r="31" fill="#F6D1E1"/>
   </g>
-  <text x="110" y="180" fill="#232B5D" font-family="Arial, Helvetica, sans-serif" font-size="58" font-weight="800" letter-spacing="6">GOOD VIBES</text>
+  <text x="110" y="180" fill="#704258" font-family="Arial, Helvetica, sans-serif" font-size="58" font-weight="800" letter-spacing="6">GOOD VIBES</text>
 </svg>

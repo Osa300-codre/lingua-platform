@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import Link from "next/link";
+import Brand, { BrandName } from "./brand";
 import { useRouter } from "next/navigation";
 import Icon, { type IconName } from "./icon";
 import { Avatar } from "./ui";
@@ -98,7 +98,7 @@ export default function DashboardShell({ name, role, activeTab, navigation, onNa
       <a className="skip-link" href="#workspace">Перейти к содержимому</a>
       <button aria-label="Закрыть меню" className={`sidebar-backdrop ${menuOpen ? "visible" : ""}`} onClick={() => setMenuOpen(false)} tabIndex={-1} type="button" />
       <aside aria-label="Основная навигация" className={`sidebar ${menuOpen ? "sidebar-open" : ""}`} id="sidebar-navigation" ref={sidebarRef}>
-        <div className="sidebar-brand"><Link className="brand" href="/" aria-label="Lingua — страница входа"><span className="brand-mark">L</span><span>Lingua<span className="brand-dot">.</span></span></Link><button aria-label="Закрыть меню" className="icon-button sidebar-close" onClick={() => setMenuOpen(false)} type="button"><Icon name="close" /></button></div>
+        <div className="sidebar-brand"><Brand /><button aria-label="Закрыть меню" className="icon-button sidebar-close" onClick={() => setMenuOpen(false)} type="button"><Icon name="close" /></button></div>
         <div className="account-card"><Avatar name={name} /><div><strong title={name}>{name}</strong><span>{role === "teacher" ? "Кабинет преподавателя" : "Кабинет ученика"}</span></div></div>
         <p className="nav-caption">Рабочее пространство</p>
         <nav className="app-nav" aria-label={role === "teacher" ? "Разделы преподавателя" : "Разделы ученика"}>
@@ -119,7 +119,7 @@ export default function DashboardShell({ name, role, activeTab, navigation, onNa
         </main>
         <nav aria-label="Быстрые разделы" className="mobile-dock">{mobileTabs.map(tab => { const item = navigation.find(entry => entry.name === tab); return item && <button aria-current={activeTab === tab ? "page" : undefined} aria-label={`Перейти: ${tab}`} key={tab} onClick={() => navigate(tab)} type="button"><Icon name={item.icon} width="20" height="20" /><span>{tab === "Домашние задания" ? "Задания" : tab === "Сообщения" ? "Чат" : tab}</span></button>; })}<button aria-controls="sidebar-navigation" aria-expanded={menuOpen} aria-label="Все разделы" onClick={event => openMenu(event.currentTarget)} type="button"><Icon name="menu" width="20" height="20" /><span>Ещё</span></button></nav>
         {helpOpen && <WorkspaceGuide onDismiss={() => setHelpOpen(false)} onNavigate={navigate} role={role} />}
-        <footer className="workspace-footer"><span>Lingua · пространство для роста</span><span><Icon name="lock" width="14" height="14" />Личный кабинет</span></footer>
+        <footer className="workspace-footer"><span><BrandName /> · пространство для роста</span><span><Icon name="lock" width="14" height="14" />Личный кабинет</span></footer>
       </div>
     </div>
   );

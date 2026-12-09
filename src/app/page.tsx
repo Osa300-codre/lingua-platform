@@ -3,7 +3,6 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/client";
 
 export default function Home() {
   const router = useRouter();
@@ -17,25 +16,35 @@ export default function Home() {
     setIsSubmitting(true);
 
     const formData = new FormData(event.currentTarget);
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({
-      email: String(formData.get("email")),
-      password: String(formData.get("password")),
-    });
+    try {
+      const response = await fetch("/api/auth/sign-in", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: String(formData.get("email")),
+          password: String(formData.get("password")),
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      const { error } = await response.json() as { error?: string };
 
-    if (error) {
-      if (error.message === "Email not confirmed") {
-        setLoginError("Электронная почта ещё не подтверждена. Создайте пользователя с включённым Auto Confirm User.");
-      } else if (error.message === "Invalid login credentials") {
-        setLoginError("Неверная электронная почта или пароль.");
-      } else {
-        setLoginError("Не удалось подключиться к Supabase. Проверьте соединение с интернетом и настройки проекта.");
+      if (!response.ok) {
+        if (error === "Email not confirmed") {
+          setLoginError("Электронная почта ещё не подтверждена. Создайте пользователя с включённым Auto Confirm User.");
+        } else if (error === "Invalid login credentials") {
+          setLoginError("Неверная электронная почта или пароль.");
+        } else {
+          setLoginError("Не удалось выполнить вход. Попробуйте ещё раз.");
+        }
+        setIsSubmitting(false);
+        return;
       }
-      setIsSubmitting(false);
-      return;
-    }
 
-    router.replace("/auth/redirect");
+      router.replace("/auth/redirect");
+    } catch {
+      setLoginError("Сервер не отвечает. Проверьте соединение и попробуйте ещё раз.");
+      setIsSubmitting(false);
+    }
   }
 
   return (

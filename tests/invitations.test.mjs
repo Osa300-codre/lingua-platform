@@ -58,7 +58,7 @@ for (const method of ["GET", "HEAD"]) {
   test(`${method} invitation preview never consumes its token`, async () => {
     const { routes, calls } = callbackHarness();
     const response = await routes.GET(requestFor(`?token_hash=valid-token&type=invite&student_id=${studentId}`, { method }));
-    const location = new URL(response.headers.get("location"));
+    const location = new URL(response.headers.get("location"), "https://school.example.test");
     assert.equal(response.status, 303);
     assert.equal(location.pathname, "/auth/confirm");
     assert.equal(location.searchParams.get("token_hash"), "valid-token");
@@ -71,7 +71,7 @@ for (const query of ["", "?token_hash=valid-token&type=magiclink", "?type=invite
   test(`invalid callback is private and does not contact Auth (${query.slice(0, 55)})`, async () => {
     const { routes, calls } = callbackHarness();
     const response = await routes.GET(requestFor(query));
-    assert.equal(new URL(response.headers.get("location")).searchParams.get("error"), "link");
+    assert.equal(new URL(response.headers.get("location"), "https://school.example.test").searchParams.get("error"), "link");
     assert.deepEqual(calls, []);
     assertPrivate(response);
   });
@@ -81,7 +81,7 @@ for (const type of ["invite", "recovery"]) {
     const { routes, calls } = callbackHarness();
     const response = await routes.POST(tokenPost({ type, next: "https://attacker.example.test" }));
     assert.equal(response.status, 303);
-    assert.equal(response.headers.get("location"), "https://school.example.test/auth/set-password");
+    assert.equal(response.headers.get("location"), "/auth/set-password");
     assert.equal(response.cookies.get("sb-test-auth-token").value, "new-student-session");
     assert.equal(calls[1][0], "verify");
     assert.equal(calls[1][1].type, type);
@@ -92,20 +92,20 @@ for (const type of ["invite", "recovery"]) {
 test("expired confirmation fails without installing another account's session", async () => {
   const { routes } = callbackHarness({ error: { code: "otp_expired" } });
   const response = await routes.POST(tokenPost());
-  assert.equal(new URL(response.headers.get("location")).searchParams.get("error"), "link");
+  assert.equal(new URL(response.headers.get("location"), "https://school.example.test").searchParams.get("error"), "link");
   assert.equal(response.cookies.getAll().length, 0);
   assertPrivate(response);
 });
 test("confirmation cannot substitute a different student identity", async () => {
   const { routes } = callbackHarness({ returnedId: teacherId });
   const response = await routes.POST(tokenPost());
-  assert.equal(new URL(response.headers.get("location")).searchParams.get("error"), "link");
+  assert.equal(new URL(response.headers.get("location"), "https://school.example.test").searchParams.get("error"), "link");
   assert.equal(response.cookies.getAll().length, 0);
 });
 test("PKCE email callbacks retain their code exchange", async () => {
   const { routes, calls } = callbackHarness();
   const response = await routes.GET(requestFor("?code=pkce-code"));
-  assert.equal(response.headers.get("location"), "https://school.example.test/auth/set-password");
+  assert.equal(response.headers.get("location"), "/auth/set-password");
   assert.equal(calls[1][0], "exchange");
   assert.equal(calls[1][1], "pkce-code");
   assertPrivate(response);
@@ -114,16 +114,74 @@ for (const values of [{ type: "magiclink" }, { token_hash: "" }, { token_hash: "
   test(`rejects malformed confirmation before token exchange (${values.type || "token"})`, async () => {
     const { routes, calls } = callbackHarness();
     const response = await routes.POST(tokenPost(values));
-    assert.equal(new URL(response.headers.get("location")).searchParams.get("error"), "link");
+    assert.equal(new URL(response.headers.get("location"), "https://school.example.test").searchParams.get("error"), "link");
     assert.deepEqual(calls, []);
   });
 }
 test("malformed POST bodies return a controlled error", async () => {
   const { routes, calls } = callbackHarness();
   const response = await routes.POST(requestFor("", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
-  assert.equal(new URL(response.headers.get("location")).searchParams.get("error"), "link");
+  assert.equal(new URL(response.headers.get("location"), "https://school.example.test").searchParams.get("error"), "link");
   assert.deepEqual(calls, []);
 });
+for (const [query, expected] of [
+  ["", "/?error=link"],
+  ["?code=pkce-code", "/auth/set-password"],
+  ["?token_hash=valid-token&type=invite", "/auth/confirm?token_hash=valid-token&type=invite"],
+]) {
+  test(`callback stays on the public origin behind a localhost reverse proxy (${query || "invalid"})`, async () => {
+    const { routes } = callbackHarness();
+    const response = await routes.GET(new NextRequest(`http://localhost:3000/auth/callback${query}`));
+    assert.equal(response.headers.get("location"), expected);
+    assert.equal(new URL(response.headers.get("location"), "https://school.example.test").origin, "https://school.example.test");
+    assertPrivate(response);
+  });
+}
+test("confirmation POST stays on the public origin behind a reverse proxy and preserves the session", async () => {
+  const { routes } = callbackHarness();
+  const response = await routes.POST(new NextRequest("http://localhost:3000/auth/callback", {
+    method: "POST", body: new URLSearchParams({ token_hash: "valid-token", type: "invite" }),
+  }));
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("location"), "/auth/set-password");
+  assert.equal(response.cookies.get("sb-test-auth-token").value, "new-student-session");
+  assertPrivate(response);
+});
+
+for (const [label, user, profile, expected, userError, profileError] of [
+  ["teacher", { id: teacherId }, { role: "teacher" }, "/teacher"],
+  ["admin", { id: teacherId }, { role: "admin" }, "/teacher"],
+  ["student", { id: studentId }, { role: "student" }, "/student"],
+  ["anonymous", null, null, "/"],
+  ["missing profile", { id: studentId }, null, "/"],
+  ["auth failure", { id: studentId }, { role: "student" }, "/", { message: "Auth unavailable" }],
+  ["profile failure", { id: studentId }, { role: "student" }, "/", null, { message: "Database unavailable" }],
+]) {
+  test(`login redirect for ${label} stays on the browser origin behind a reverse proxy`, async () => {
+    const routes = load("src/app/api/auth/redirect/route.ts", {
+      "next/server": { NextResponse },
+      "@/lib/supabase/server-config": { getSupabaseServerConfig: () => ({ url: "https://auth.example.test", publishableKey: "test-key" }) },
+      "@supabase/ssr": { createServerClient(url, key, options) {
+        return {
+          auth: { async getUser() {
+            options.cookies.setAll([{ name: "sb-test-auth-token", value: "refreshed-session", options: { httpOnly: true, secure: true, path: "/" } }], { "Cache-Control": "private, no-store" });
+            return { data: { user }, error: userError };
+          } },
+          from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: profile, error: profileError }) }) }) }),
+        };
+      } },
+    });
+    const response = await routes.GET(new NextRequest("http://localhost:3000/api/auth/redirect", {
+      headers: { "x-forwarded-host": "attacker.example.test", "x-forwarded-proto": "http" },
+    }));
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get("location"), expected);
+    assert.equal(new URL(response.headers.get("location"), "https://school.example.test").origin, "https://school.example.test");
+    assert.equal(response.cookies.get("sb-test-auth-token").value, "refreshed-session");
+    assert.ok(response.headers.get("cache-control").includes("no-store"));
+  });
+}
+
 test("callback middleware does not refresh and overwrite the previous teacher session", async () => {
   const proxy = load("src/lib/supabase/proxy.ts", {
     "next/server": { NextResponse },

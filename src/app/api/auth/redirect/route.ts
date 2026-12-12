@@ -3,7 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseServerConfig } from "@/lib/supabase/server-config";
 
 export async function GET(request: NextRequest) {
-  const response = NextResponse.redirect(new URL("/", request.url));
+  // Keep redirects on the browser's origin: behind a reverse proxy the
+  // internal request URL can be http://localhost:3000.
+  const response = new NextResponse(null, { status: 307, headers: { Location: "/", "Cache-Control": "private, no-store" } });
   const { url, publishableKey } = getSupabaseServerConfig();
   const supabase = createServerClient(url, publishableKey, {
     cookies: {
@@ -34,7 +36,7 @@ export async function GET(request: NextRequest) {
 
   response.headers.set(
     "Location",
-    new URL(profile.role === "teacher" || profile.role === "admin" ? "/teacher" : "/student", request.url).toString(),
+    profile.role === "teacher" || profile.role === "admin" ? "/teacher" : "/student",
   );
   return response;
 }

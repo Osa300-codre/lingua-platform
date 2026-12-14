@@ -10,6 +10,7 @@ export const uploadSchema = z.object({
 export type UploadDescriptor = z.infer<typeof uploadSchema> & { path: string };
 
 export async function resolveUploadedFile(form: FormData, supabase: SupabaseClient, bucket: string, studentId: string) {
+  if (form.getAll("uploadedAttachment").length > 1) return { file: null, error: "Для замены выберите только один файл." };
   const raw = form.get("uploadedAttachment");
   if (!raw) return { file: null, error: null };
   let input: unknown;
@@ -29,6 +30,21 @@ export async function resolveUploadedFile(form: FormData, supabase: SupabaseClie
   const { data: existing, error: lookupError } = await supabase.from("file_assets").select("id").eq("object_path", file.path).maybeSingle();
   if (lookupError || existing) return { file: null, error: "Файл уже прикреплён. Для повторной отправки выберите его заново." };
   return { file, error: null };
+}
+
+export async function resolveUploadedFiles(form: FormData, supabase: SupabaseClient, bucket: string, studentId: string) {
+  const files: UploadDescriptor[] = [];
+  const paths = new Set<string>();
+  for (const raw of form.getAll("uploadedAttachment")) {
+    const single = new FormData(); single.set("uploadedAttachment", raw);
+    const result = await resolveUploadedFile(single, supabase, bucket, studentId);
+    if (result.error) return { files: [], error: result.error };
+    if (result.file) {
+      if (paths.has(result.file.path)) return { files: [], error: "Один файл указан несколько раз. Выберите файлы заново." };
+      paths.add(result.file.path); files.push(result.file);
+    }
+  }
+  return { files, error: null };
 }
 
 export function fileAssetValues(file: UploadDescriptor, createdBy: string) {

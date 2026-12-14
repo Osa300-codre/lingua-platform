@@ -128,12 +128,20 @@ export function startMock(port = 3298) {
       const lesson = tables.lessons.find(item => item.id === body.target_lesson_id); lesson.state = "cancelled";
       mutations.push({ table: "lessons" }); return reply(lesson);
     }
+    if (url.pathname === "/rest/v1/rpc/delete_lesson_package") {
+      if (failure === "delete_lesson_package") { failure = ""; return reply({ message: "Simulated failure" }, 503); }
+      const target = tables.lesson_packages.find(row => row.id === body.target_id && row.student_id === body.owner_student);
+      const student = tables.students.find(row => row.id === body.owner_student && row.status === "active");
+      if (!target || student?.teacher_id !== authId) return reply({ message: "Not authorized" }, 403);
+      target.deleted_at ??= new Date().toISOString();
+      mutations.push({ table: "delete_lesson_package" }); return reply(null);
+    }
     if (url.pathname === "/rest/v1/rpc/set_lesson_completion") {
       const lesson = tables.lessons.find(item => item.id === body.target_lesson_id);
       if (!lesson || lesson.teacher_id !== authId) return reply({ message: "Not authorized" }, 403);
       if (body.is_completed && lesson.state === "scheduled") {
         if (new Date(lesson.starts_at) > new Date()) return reply({ message: "Lesson has not started" }, 400);
-        const available = [...tables.lesson_packages].sort((a, b) => a.created_at.localeCompare(b.created_at)).find(item => item.student_id === lesson.student_id && item.total_lessons > tables.lessons.filter(row => row.package_id === item.id && row.state === "completed").length);
+        const available = [...tables.lesson_packages].filter(item => !item.deleted_at).sort((a, b) => a.created_at.localeCompare(b.created_at)).find(item => item.student_id === lesson.student_id && item.total_lessons > tables.lessons.filter(row => row.package_id === item.id && row.state === "completed").length);
         if (!available) return reply({ message: "No lesson credits" }, 400);
         Object.assign(lesson, { state: "completed", package_id: available.id, completed_at: new Date().toISOString() });
       } else if (!body.is_completed && lesson.state === "completed") Object.assign(lesson, { state: "scheduled", package_id: null, completed_at: null });
@@ -150,7 +158,7 @@ export function startMock(port = 3298) {
       const uploadedFile = upload => ({ student_id: target.student_id, bucket: upload.bucket, object_path: upload.path, original_name: upload.name, mime_type: upload.type, byte_size: upload.size, created_by: authId });
       if (operation === "edit_teacher_assignment") {
         Object.assign(target, { title: body.new_title, instructions: body.new_instructions, due_at: body.new_due_at });
-        if (body.uploaded) tables.file_assets.push({ id: randomUUID(), ...uploadedFile(body.uploaded), assignment_id: target.id, submission_id: null });
+        if (body.uploaded) for (const upload of Array.isArray(body.uploaded) ? body.uploaded : [body.uploaded]) tables.file_assets.push({ id: randomUUID(), ...uploadedFile(upload), assignment_id: target.id, submission_id: null });
       } else if (operation === "delete_teacher_assignment") {
         const submissions = tables.homework_submissions.filter(row => row.assignment_id === target.id).map(row => row.id);
         const files = tables.file_assets.filter(row => row.assignment_id === target.id || submissions.includes(row.submission_id));
@@ -165,26 +173,31 @@ export function startMock(port = 3298) {
     }
     if (url.pathname.startsWith("/rest/v1/")) {
       const table = url.pathname.split("/").at(-1);
-      const source = table === "lesson_package_balances" ? tables.lesson_packages.map(item => ({ ...item, used: tables.lessons.filter(row => row.package_id === item.id && row.state === "completed").length })) : tables[table];
+      const source = table === "lesson_package_balances" ? tables.lesson_packages.filter(item => !item.deleted_at).map(item => ({ ...item, used: tables.lessons.filter(row => row.package_id === item.id && row.state === "completed").length })) : tables[table];
       if (!source) return reply({ message: `Unknown table ${table}` }, 500);
       if (failure === table) { failure = ""; return reply({ message: "Simulated failure" }, 503); }
       let rows = source.filter(row => [...url.searchParams].every(([key, value]) => value.startsWith("eq.") ? String(row[key]) === value.slice(3) : value.startsWith("in.") ? value.slice(4, -1).split(",").includes(String(row[key])) : true));
       if (req.method === "POST") {
-        const key = url.searchParams.get("on_conflict") || "id";
-        const existing = body[key] && tables[table].find(item => item[key] === body[key]);
-        if (existing) {
-          if (!req.headers.prefer?.includes("resolution=ignore-duplicates")) Object.assign(existing, body);
-          rows = [existing];
-        } else {
-          const row = { id: randomUUID(), state: table === "homework_submissions" ? "submitted" : "scheduled", created_at: new Date().toISOString(), ...body };
-          tables[table].push(row); rows = [row];
+        const inserted = [];
+        for (const values of Array.isArray(body) ? body : [body]) {
+          const key = url.searchParams.get("on_conflict") || "id";
+          const existing = values[key] && tables[table].find(item => item[key] === values[key]);
+          if (existing) {
+            if (!req.headers.prefer?.includes("resolution=ignore-duplicates")) Object.assign(existing, values);
+            inserted.push(existing);
+          } else {
+            const row = { id: randomUUID(), state: table === "homework_submissions" ? "submitted" : "scheduled", created_at: new Date().toISOString(), ...values };
+            tables[table].push(row); inserted.push(row);
+          }
         }
+        rows = inserted;
         mutations.push({ table, bodyBytes: raw.length });
       }
       if (req.method === "PATCH") { rows.forEach(row => Object.assign(row, body)); mutations.push({ table, bodyBytes: raw.length }); }
       if (req.method === "DELETE") { tables[table] = tables[table].filter(row => !rows.includes(row)); mutations.push({ table }); }
       const order = url.searchParams.get("order");
       if (order) { const [field, direction] = order.split("."); rows = [...rows].sort((a, b) => String(a[field] ?? "").localeCompare(String(b[field] ?? "")) * (direction === "desc" ? -1 : 1)); }
+      if (url.searchParams.has("offset")) rows = rows.slice(Number(url.searchParams.get("offset")));
       if (url.searchParams.has("limit")) rows = rows.slice(0, Number(url.searchParams.get("limit")));
       return reply(req.headers.accept?.includes("application/vnd.pgrst.object+json") ? rows[0] ?? null : rows);
     }

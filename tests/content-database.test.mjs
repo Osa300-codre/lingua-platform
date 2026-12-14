@@ -26,6 +26,7 @@ test("content editing: PostgreSQL authorization, atomic changes and durable file
     // Match Supabase baseline grants; migration 005 must revoke queue access.
     await db.exec("grant select, insert, update, delete on all tables in schema public to authenticated");
     await db.exec(await migration("202612090005_edit_assignments_and_materials"));
+    await db.exec(await migration("202612140006_payment_removal_and_multiple_attachments"));
     await db.exec(`insert into auth.users(id,email) values ('${teacher}','teacher@test.local'),('${student}','student@test.local'),('${otherTeacher}','other@test.local');
       update profiles set role='teacher' where id in ('${teacher}','${otherTeacher}');
       insert into students(id,teacher_id) values('${student}','${teacher}');`);
@@ -58,6 +59,18 @@ test("content editing: PostgreSQL authorization, atomic changes and durable file
       assert.equal(await scalar("select body from homework_submissions where id=$1", [submission]), "Student answer");
       assert.equal(await scalar("select count(*)::int from file_assets where assignment_id=$1", [task]), 3);
       assert.equal(await queueCount(), 0);
+    });
+    await t.test("batch attachments all save without removing existing files or student answers", async () => {
+      await clean(); await editTask(Array.from({ length: 25 }, (_, i) => descriptor(`extra-${i}.pdf`)));
+      assert.equal(await scalar("select count(*)::int from file_assets where assignment_id=$1", [task]), 27);
+      assert.equal(await scalar("select body from homework_submissions where id=$1", [submission]), "Student answer");
+      assert.equal(await queueCount(), 0);
+    });
+    await t.test("a bad file in a batch rolls back every attachment and text change", async () => {
+      await clean();
+      await assert.rejects(editTask([descriptor("valid.pdf"), { ...descriptor("invalid.pdf"), studentId: otherTeacher }]));
+      assert.equal(await scalar("select title from homework_assignments where id=$1", [task]), "Original task");
+      assert.equal(await scalar("select count(*)::int from file_assets where assignment_id=$1", [task]), 2);
     });
     await t.test("rename does not remove object; replacement queues only the old object", async () => {
       await clean(); await editFile(); assert.equal(await queueCount(), 0);

@@ -9,7 +9,7 @@ function loadUtility(file, env = {}) {
   const source = fs.readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
   const compiled = { exports: {} };
-  vm.runInNewContext(outputText, { module: compiled, exports: compiled.exports, URL, process: { env }, require(name) { if (name === "zod") return zod; throw new Error(`Unexpected import: ${name}`); } });
+  vm.runInNewContext(outputText, { module: compiled, exports: compiled.exports, URL, FormData, Set, process: { env }, require(name) { if (name === "zod") return zod; throw new Error(`Unexpected import: ${name}`); } });
   return compiled.exports;
 }
 
@@ -101,4 +101,33 @@ test("attachment metadata handles malformed JSON without throwing", async () => 
   const harness = storageHarness();
   assert.ok((await resolveUploadedFile(form, harness.supabase, descriptor.bucket, studentId)).error);
   assert.equal(harness.requests(), 0);
+});
+
+const { resolveUploadedFiles } = loadUtility("lib/supabase/uploads.ts");
+test("batch metadata accepts every file without imposing a count limit", async () => {
+  const form = new FormData();
+  for (let i = 0; i < 35; i++) form.append("uploadedAttachment", JSON.stringify({ ...descriptor, path: `${studentId}/${i}.pdf` }));
+  const h = storageHarness();
+  const result = await resolveUploadedFiles(form, h.supabase, descriptor.bucket, studentId);
+  assert.equal(result.error, null); assert.equal(result.files.length, 35); assert.equal(h.requests(), 35);
+  assert.ok((await resolveUploadedFile(form, h.supabase, descriptor.bucket, studentId)).error, "single-file replacement rejects batches");
+});
+test("one invalid batch descriptor fails the entire selection", async () => {
+  const form = formFor(descriptor); form.append("uploadedAttachment", JSON.stringify({ ...descriptor, studentId: "invalid" }));
+  const h = storageHarness(); const result = await resolveUploadedFiles(form, h.supabase, descriptor.bucket, studentId);
+  assert.ok(result.error); assert.equal(result.files.length, 0);
+});
+test("batch metadata rejects duplicate Storage paths", async () => {
+  const form = formFor(descriptor); form.append("uploadedAttachment", JSON.stringify(descriptor));
+  const h = storageHarness(); const result = await resolveUploadedFiles(form, h.supabase, descriptor.bucket, studentId);
+  assert.ok(result.error); assert.equal(result.files.length, 0);
+});
+test("file loading paginates past the REST row cap and retains old attachments", async () => {
+  const { loadAssets } = loadUtility("lib/supabase/files.ts");
+  const source = Array.from({ length: 1234 }, (_, id) => ({ id: String(id) }));
+  const offsets = [];
+  const supabase = { from() { return { select() { return this; }, in() { return this; }, order() { return this; }, async range(start, end) { offsets.push(start); return { data: source.slice(start, end + 1), error: null }; } }; } };
+  const result = await loadAssets(supabase, [studentId]);
+  assert.equal(result.error, null); assert.equal(result.data.length, 1234);
+  assert.equal(result.data.at(-1).id, "1233"); assert.deepEqual(offsets, [0, 500, 1000, 1234]);
 });

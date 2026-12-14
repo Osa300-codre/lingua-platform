@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { signAssets } from "@/lib/supabase/files";
+import { loadAssets, signAssets } from "@/lib/supabase/files";
 import { loadLearningData } from "@/lib/learning";
 import TeacherDashboard, { type TeacherDashboardData } from "./teacher-dashboard";
 
@@ -30,7 +30,7 @@ export default async function TeacherPage() {
     studentIds.length ? supabase.from("profiles").select("id, full_name").in("id", studentIds) : Promise.resolve({ data: [], error: null }),
     assignmentIds.length ? supabase.from("homework_submissions").select("id, assignment_id, state, body").in("assignment_id", assignmentIds) : Promise.resolve({ data: [], error: null }),
     conversationIds.length ? supabase.from("messages").select("id, conversation_id, body, created_at, sender_id").in("conversation_id", conversationIds).order("created_at", { ascending: false }).limit(1000) : Promise.resolve({ data: [], error: null }),
-    studentIds.length ? supabase.from("file_assets").select("id, student_id, assignment_id, submission_id, original_name, mime_type, object_path, bucket").in("student_id", studentIds).order("created_at", { ascending: false }) : Promise.resolve({ data: [], error: null }),
+    loadAssets(supabase, studentIds),
   ]);
   if (details.some(result => result.error)) throw new Error("Unable to load learning data");
   const [{ data: profiles }, { data: submissions }, { data: messages }, { data: assets }] = details;

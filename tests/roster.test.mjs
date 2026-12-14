@@ -124,7 +124,7 @@ for (const empty of [false, true]) {
         from(table) {
           let rows = tables[table];
           const query = {
-            select() { return this; }, order() { return this; }, limit() { return this; },
+            select() { return this; }, order() { return this; }, limit() { return this; }, range(start, end) { rows = rows.slice(start, end + 1); return this; },
             eq(column, value) { rows = rows.filter((row) => row[column] === value); return this; },
             in(column, values) { rows = rows.filter((row) => values.includes(row[column])); return this; },
             async maybeSingle() { return { data: rows[0] ?? null }; },

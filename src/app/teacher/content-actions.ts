@@ -4,7 +4,7 @@ import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { resolveUploadedFile } from "@/lib/supabase/uploads";
+import { resolveUploadedFile, resolveUploadedFiles } from "@/lib/supabase/uploads";
 
 const identity = z.object({ id: z.string().uuid(), studentId: z.string().uuid() });
 const assignmentSchema = identity.extend({
@@ -61,9 +61,9 @@ export async function updateAssignment(form: FormData) {
   if (!parsed.success) return { error: "Проверьте название, описание и срок сдачи задания." };
   const { id, studentId, title, instructions, dueAt } = parsed.data;
   const supabase = await contentContext(studentId, id, "homework_assignments");
-  const upload = await resolveUploadedFile(form, supabase, "study-materials", studentId);
+  const upload = await resolveUploadedFiles(form, supabase, "study-materials", studentId);
   if (upload.error) return { error: upload.error };
-  const { error } = await supabase.rpc("edit_teacher_assignment", { target_id: id, new_title: title, new_instructions: instructions, new_due_at: dueAt, uploaded: upload.file });
+  const { error } = await supabase.rpc("edit_teacher_assignment", { target_id: id, new_title: title, new_instructions: instructions, new_due_at: dueAt, uploaded: upload.files.length ? upload.files : null });
   if (error) return { error: "Не удалось изменить задание. Изменения не сохранены. Повторите попытку." };
   return finished(studentId);
 }

@@ -45,8 +45,7 @@ export default function StudentDashboard({ data }: { data: StudentDashboardData 
   async function handleHomework(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const file = form.get("attachment");
-    const issue = validateAttachment(file instanceof File && file.size ? file : null);
+    const issue = form.getAll("attachment").filter((value): value is File => value instanceof File && Boolean(value.name)).map(validateAttachment).find(Boolean);
     if (issue) { setFeedback({ kind: "error", text: issue }); return; }
     if (await runAction("homework", () => withUploadedAttachment(form, data.studentId, "homework-submissions", submitHomework), "Работа отправлена преподавателю.")) setUploadVersion(value => value + 1);
   }
@@ -88,7 +87,7 @@ export default function StudentDashboard({ data }: { data: StudentDashboardData 
         <button aria-controls={`task-${task.id}`} aria-expanded={selectedTaskId === task.id} className="task-select" onClick={() => { setSelectedTaskId(selectedTaskId === task.id ? null : task.id); }} type="button"><span className={`task-state ${task.state === "reviewed" ? "complete" : ""}`}><Icon name={task.state === "reviewed" ? "check" : "book"} width="13" height="13" /></span><span><strong>{task.title}</strong><small>{task.state === "reviewed" ? "Проверено преподавателем" : task.state === "submitted" ? "Отправлено на проверку" : task.dueAt ? `Сдать до ${formatDate(task.dueAt)}` : "Без срока сдачи"}</small></span><Icon name="chevron" /></button>
         {selectedTaskId === task.id && <div className="task-details" id={`task-${task.id}`}><p className="task-description">{task.instructions || "Выполните задание и отправьте ответ преподавателю."}</p>{task.attachments.length > 0 && <FileLinks files={task.attachments} />}
           {(task.body || task.submittedFiles.length > 0) && <div className="submission-preview"><h4>Ваш отправленный ответ</h4>{task.body && <p>{task.body}</p>}<FileLinks files={task.submittedFiles} /></div>}
-          {task.state === "reviewed" ? <span className="status-badge done"><Icon name="check" width="14" height="14" />Работа проверена</span> : <form className="homework-form" key={`${task.id}-${uploadVersion}`} onSubmit={handleHomework}><input name="assignmentId" type="hidden" value={task.id} /><UploadField accept={HOMEWORK_ACCEPT} disabled={busy} label="Прикрепить выполненное задание" /><label>Ваш ответ<textarea defaultValue={task.body} disabled={busy} maxLength={10_000} name="body" placeholder="Напишите ответ или приложите файл" rows={3} /></label><button className="primary-button" disabled={busy} type="submit"><Icon name="send" width="16" height="16" />{pendingAction === "homework" ? "Отправляем…" : task.state === "submitted" ? "Обновить ответ" : "Отправить преподавателю"}</button></form>}
+          {task.state === "reviewed" ? <span className="status-badge done"><Icon name="check" width="14" height="14" />Работа проверена</span> : <form className="homework-form" key={`${task.id}-${uploadVersion}`} onSubmit={handleHomework}><input name="assignmentId" type="hidden" value={task.id} /><UploadField accept={HOMEWORK_ACCEPT} disabled={busy} label="Прикрепить выполненное задание" multiple /><label>Ваш ответ<textarea defaultValue={task.body} disabled={busy} maxLength={10_000} name="body" placeholder="Напишите ответ или приложите файл" rows={3} /></label><button className="primary-button" disabled={busy} type="submit"><Icon name="send" width="16" height="16" />{pendingAction === "homework" ? "Отправляем…" : task.state === "submitted" ? "Обновить ответ" : "Отправить преподавателю"}</button></form>}
         </div>}
       </article>)}</div>}
     </section>;

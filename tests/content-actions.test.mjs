@@ -28,7 +28,7 @@ function harness({ role = "teacher", user = teacher, owner = teacher, active = t
   const imports = {
     zod: requireDependency("zod"), "next/cache": { revalidatePath: value => refreshed.push(value) },
     "@supabase/supabase-js": { createClient: () => admin }, "@/lib/supabase/server": { createClient: async () => client },
-    "@/lib/supabase/uploads": { resolveUploadedFile: async () => ({ file: null, error: uploadError }) },
+    "@/lib/supabase/uploads": { resolveUploadedFile: async () => ({ file: null, error: uploadError }), resolveUploadedFiles: async () => ({ files: [], error: uploadError }) },
   };
   const { outputText } = ts.transpileModule(fs.readFileSync(path.join(root, "src/app/teacher/content-actions.ts"), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
   const compiled = { exports: {} };

@@ -5,6 +5,22 @@ export type StoredAsset = {
   original_name: string; mime_type: string; object_path: string; bucket: string;
 };
 
+// Page through metadata: PostgREST's default row cap must not hide older files
+// as a student's collection grows. A unique tie-breaker keeps pages stable.
+export async function loadAssets(supabase: SupabaseClient, studentIds: string[]) {
+  const assets: StoredAsset[] = [];
+  if (!studentIds.length) return { data: assets, error: null };
+  for (;;) {
+    const { data, error } = await supabase.from("file_assets")
+      .select("id, student_id, assignment_id, submission_id, original_name, mime_type, object_path, bucket")
+      .in("student_id", studentIds).order("created_at", { ascending: false }).order("id")
+      .range(assets.length, assets.length + 499);
+    if (error) return { data: [], error };
+    if (!data?.length) return { data: assets, error: null };
+    assets.push(...data);
+  }
+}
+
 // One request per bucket instead of one round-trip per file.
 export async function signAssets(supabase: SupabaseClient, assets: StoredAsset[]) {
   const urls = new Map<string, string>();

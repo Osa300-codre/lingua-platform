@@ -44,6 +44,16 @@ export async function saveLessonPackage(form: FormData) {
   refresh(); return { error: null };
 }
 
+export async function deleteLessonPackage(form: FormData) {
+  const parsed = z.object({ id: uuid, studentId: uuid }).safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: "Некорректная запись об оплате." };
+  const { id, studentId } = parsed.data;
+  const supabase = await teacherClient(studentId);
+  const { error } = await supabase.rpc("delete_lesson_package", { target_id: id, owner_student: studentId });
+  if (error) return { error: "Не удалось удалить оплату. Обновите страницу и повторите попытку." };
+  refresh(); return { error: null };
+}
+
 export async function setLessonCompletion(form: FormData) {
   const parsed = z.object({ lessonId: uuid, completed: z.enum(["true", "false"]) }).safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: "Некорректное занятие." };

@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getPublicSiteUrl } from "@/lib/site-url";
-import { fileAssetValues, resolveUploadedFile } from "@/lib/supabase/uploads";
+import { fileAssetValues, resolveUploadedFiles } from "@/lib/supabase/uploads";
 
 const rosterSchema = z.object({
   email: z.string().trim().email().max(320),
@@ -257,7 +257,7 @@ export async function createAssignment(formData: FormData) {
   }
 
   const { supabase, user } = await getTeacherClient();
-  const uploaded = await resolveUploadedFile(formData, supabase, "study-materials", parsed.data.studentId);
+  const uploaded = await resolveUploadedFiles(formData, supabase, "study-materials", parsed.data.studentId);
   if (uploaded.error) return { error: uploaded.error };
   const { data: assignment, error } = await supabase
     .from("homework_assignments")
@@ -275,9 +275,9 @@ export async function createAssignment(formData: FormData) {
     return { error: "Не удалось создать задание." };
   }
 
-  if (uploaded.file) {
-    const { error: assetError } = await supabase.from("file_assets").insert({ ...fileAssetValues(uploaded.file, user.id), assignment_id: assignment.id });
-    if (assetError) return { error: "Задание создано, но прикрепить файл не удалось. Загрузите его в раздел материалов." };
+  if (uploaded.files.length) {
+    const { error: assetError } = await supabase.from("file_assets").insert(uploaded.files.map(file => ({ ...fileAssetValues(file, user.id), assignment_id: assignment.id })));
+    if (assetError) return { error: "Задание создано, но прикрепить файлы не удалось. Добавьте их через редактирование задания." };
   }
   if (file && file.size > 0) {
     const safeName = file.name.replace(/[^\p{L}\p{N}._-]/gu, "_").slice(-120) || "assignment";
@@ -422,10 +422,10 @@ export async function uploadStudyMaterial(formData: FormData) {
 
   if (!studentId.success) return { error: "Выберите ученика." };
   const { supabase, user } = await getTeacherClient();
-  const uploaded = await resolveUploadedFile(formData, supabase, "study-materials", studentId.data);
+  const uploaded = await resolveUploadedFiles(formData, supabase, "study-materials", studentId.data);
   if (uploaded.error) return { error: uploaded.error };
-  if (uploaded.file) {
-    const { error } = await supabase.from("file_assets").insert(fileAssetValues(uploaded.file, user.id));
+  if (uploaded.files.length) {
+    const { error } = await supabase.from("file_assets").insert(uploaded.files.map(file => fileAssetValues(file, user.id)));
     if (error) return { error: "Не удалось сохранить материал. Попробуйте загрузить его ещё раз." };
     revalidatePath("/teacher");
     revalidatePath("/student");

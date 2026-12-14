@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { EmptyState, Notice, PanelHeading } from "@/components/ui";
 import { useDashboardActions } from "@/lib/use-dashboard";
 import { SKILLS, LEVELS, packageBalance, rubles, type LearningData, type LearningProfile, type LessonPackage, type VocabularyEntry, type LearningGrade, type ResourceLink } from "@/lib/learning";
-import { saveLessonPackage, saveLearningProfile, saveLearningItem, deleteLearningItem } from "@/app/teacher/learning-actions";
+import { saveLessonPackage, deleteLessonPackage, saveLearningProfile, saveLearningItem, deleteLearningItem } from "@/app/teacher/learning-actions";
 
 type Props = { learning: LearningData; studentId: string; editable?: boolean };
 const today = () => { const now = new Date(); return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`; };
@@ -34,6 +34,12 @@ export function PaymentPanel({ learning, studentId, editable = false, compact = 
     event.preventDefault(); const form = new FormData(event.currentTarget); form.set("studentId", studentId); form.set("id", formId); form.set("editing", String(editing !== "new"));
     if (await runAction("package", () => saveLessonPackage(form), editing === "new" ? "Оплата и уроки добавлены. Остаток обновлён." : "Пакет исправлен.")) setEditing(null);
   }
+  async function remove(entry: LessonPackage) {
+    const remaining = Math.max(0, entry.total_lessons - entry.used);
+    if (busy || !confirm(`Удалить оплату ${rubles(entry.paid_amount)} от ${dateLabel(entry.paid_on)}? Запись исчезнет у вас и ученика.${remaining ? ` Из остатка уберётся ${remaining} уроков.` : ""} Проведённые занятия сохранятся. Отменить удаление в кабинете нельзя.`)) return;
+    const form = new FormData(); form.set("id", entry.id); form.set("studentId", studentId);
+    if (await runAction(`delete-${entry.id}`, () => deleteLessonPackage(form), "Оплата удалена. Проведённые занятия сохранены.")) setEditing(null);
+  }
   const item = editing && editing !== "new" ? editing : null;
   return <section className="panel payment-panel"><PanelHeading eyebrow="Учёт занятий" title={compact ? "Оплата и уроки" : "Оплата и пакеты уроков"} action={compact ? onOpen && <button className="text-button" onClick={onOpen} type="button">Подробнее →</button> : editable && <button aria-expanded={Boolean(editing)} className="primary-button small" disabled={busy} onClick={() => open("new")} type="button">Добавить оплату</button>} />
     <Notice feedback={feedback} onDismiss={() => setFeedback(null)} />
@@ -41,7 +47,7 @@ export function PaymentPanel({ learning, studentId, editable = false, compact = 
     {packages.length > 0 && balance.remaining === 0 && <p className="balance-hint">Все оплаченные уроки проведены.{editable ? " Добавьте новый пакет после оплаты." : " Обсудите следующий пакет с преподавателем."}</p>}
     <p className="muted-text">Урок списывается только после подтверждения преподавателем. Отмена занятия не уменьшает остаток.</p>
     {!compact && editing && <form className="inline-form payment-form" key={formId} onSubmit={submit}><fieldset disabled={busy}><p className="form-note">{item ? "Исправление записи об оплате. Уже проведённые уроки сохранятся." : "Новая оплата добавит уроки к текущему остатку — не заменит его."}</p><label>Оплаченная сумма, ₽<input autoFocus defaultValue={item?.paid_amount ?? ""} max="999999999" min="0" name="paidAmount" required step="0.01" type="number" /></label><label>Количество уроков<input defaultValue={item?.total_lessons ?? ""} max="10000" min={Math.max(1, item?.used ?? 0)} name="totalLessons" required step="1" type="number" /></label><label>Дата оплаты<input defaultValue={item?.paid_on ?? today()} name="paidOn" required type="date" /></label><div className="button-row"><button className="primary-button" disabled={busy} type="submit">{busy ? "Сохраняем…" : item ? "Сохранить исправление" : "Сохранить оплату"}</button><button className="text-button" onClick={() => setEditing(null)} type="button">Отмена</button></div></fieldset></form>}
-    {!compact && <div className="payment-history"><h4>История оплат</h4>{packages.length ? packages.map(entry => <article className="learning-row" key={entry.id}><div><strong>Пакет · {entry.total_lessons} уроков</strong><small>{dateLabel(entry.paid_on)} · {rubles(entry.paid_amount / entry.total_lessons)} за урок</small><small>Проведено {entry.used} · осталось {Math.max(0, entry.total_lessons - entry.used)}</small></div><div className="record-actions"><strong>{rubles(entry.paid_amount)}</strong><span className="status-badge done">✓ Оплачено</span>{editable && <button className="text-button" disabled={busy} onClick={() => open(entry)} type="button">Исправить</button>}</div></article>) : <p className="muted-text">{editable ? "Внесите первую оплату и количество занятий для ученика." : "Преподаватель пока не добавил сведения об оплате."}</p>}</div>}
+    {!compact && <div className="payment-history"><h4>История оплат</h4>{packages.length ? packages.map(entry => <article className="learning-row" key={entry.id}><div><strong>Пакет · {entry.total_lessons} уроков</strong><small>{dateLabel(entry.paid_on)} · {rubles(entry.paid_amount / entry.total_lessons)} за урок</small><small>Проведено {entry.used} · осталось {Math.max(0, entry.total_lessons - entry.used)}</small></div><div className="record-actions"><strong>{rubles(entry.paid_amount)}</strong><span className="status-badge done">✓ Оплачено</span>{editable && <div className="button-row"><button className="text-button" disabled={busy} onClick={() => open(entry)} type="button">Исправить</button><button aria-label={`Удалить оплату от ${dateLabel(entry.paid_on)}`} className="text-button content-delete" disabled={busy} onClick={() => remove(entry)} type="button">{pendingAction === `delete-${entry.id}` ? "Удаляем…" : "Удалить"}</button></div>}</div></article>) : <p className="muted-text">{editable ? "Внесите первую оплату и количество занятий для ученика." : "Преподаватель пока не добавил сведения об оплате."}</p>}</div>}
   </section>;
 }
 

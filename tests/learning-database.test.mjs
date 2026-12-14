@@ -16,7 +16,7 @@ test("payment migration: real PostgreSQL triggers, balances and row-level securi
     // Only Supabase's external auth/storage scaffolding is stubbed. All public
     // tables, policies, triggers and functions come from the actual migrations.
     await db.exec(`
-      create role anon; create role authenticated;
+      create role anon; create role authenticated; create role service_role bypassrls;
       create schema auth; create schema storage;
       create table auth.users (id uuid primary key, email text, raw_user_meta_data jsonb default '{}');
       create function auth.uid() returns uuid language sql stable as
@@ -37,6 +37,8 @@ test("payment migration: real PostgreSQL triggers, balances and row-level securi
     await db.exec(await migration("202612090004_lesson_payments_and_learning"));
     // Supabase grants existing public tables to authenticated by default.
     await db.exec("grant select, insert, update, delete on all tables in schema public to authenticated");
+    await db.exec(await migration("202612090005_edit_assignments_and_materials"));
+    await db.exec(await migration("202612140006_payment_removal_and_multiple_attachments"));
     const as = async id => {
       await db.exec("reset role");
       await db.query("select set_config('request.jwt.claim.sub',$1,false)", [id]);
@@ -128,6 +130,40 @@ test("payment migration: real PostgreSQL triggers, balances and row-level securi
       await db.exec("set role anon");
       await assert.rejects(complete(id), /permission denied/);
       await assert.rejects(db.exec("select * from lesson_package_balances"), /permission denied/);
+    });
+    await t.test("deleting a used payment hides it for both roles, keeps lessons and never spends its remaining credits", async () => {
+      await clean(); await addPackage(3); const first = await addLesson(); await complete(first);
+      const completedAt = await scalar("select completed_at::text from lessons where id=$1", [first]);
+      await db.query("select delete_lesson_package($1,$2)", [packageId, student]);
+      await db.query("select delete_lesson_package($1,$2)", [packageId, student]); // safe retry
+      assert.equal(await scalar("select count(*)::int from lesson_package_balances"), 0);
+      assert.equal(await scalar("select state from lessons where id=$1", [first]), "completed");
+      assert.equal(await scalar("select completed_at::text from lessons where id=$1", [first]), completedAt);
+      await assert.rejects(complete(await addLesson()), /No lesson credits/);
+      await as(student);
+      assert.equal(await scalar("select count(*)::int from lesson_packages"), 0);
+      assert.equal(await scalar("select count(*)::int from lesson_package_balances"), 0);
+      await as(teacher);
+      await undo(first); // undo must not resurrect a removed package
+      assert.equal(await scalar("select count(*)::int from lesson_package_balances"), 0);
+      const nextPackage = "99999999-9999-4999-8999-999999999999";
+      await addPackage(2, nextPackage); await complete(first);
+      assert.equal(await scalar("select package_id from lessons where id=$1", [first]), nextPackage);
+      assert.equal(await scalar("select sum(total_lessons-used)::int from lesson_package_balances"), 1);
+    });
+    await t.test("only the assigned teacher/admin can delete a payment, never students or anonymous callers", async () => {
+      await clean(); await addPackage();
+      for (const id of [student, otherTeacher]) {
+        await as(id); await assert.rejects(db.query("select delete_lesson_package($1,$2)", [packageId, student]), /Not authorized/);
+      }
+      await as(teacher);
+      await assert.rejects(db.query("select delete_lesson_package($1,$2)", [packageId, otherStudent]), /Not authorized/);
+      assert.equal(await used(), 0);
+      await db.exec("reset role; set role anon");
+      await assert.rejects(db.query("select delete_lesson_package($1,$2)", [packageId, student]), /permission denied/);
+      await db.exec(`reset role; update profiles set role='admin' where id='${otherTeacher}'`);
+      await as(otherTeacher); await db.query("select delete_lesson_package($1,$2)", [packageId, student]);
+      await db.exec(`reset role; update profiles set role='teacher' where id='${otherTeacher}'`);
     });
     await t.test("progress, dictionary, grades and resource links are private and writable only by the teacher", async () => {
       await clean();

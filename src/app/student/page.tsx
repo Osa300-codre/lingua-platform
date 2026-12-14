@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { signAssets } from "@/lib/supabase/files";
+import { loadAssets, signAssets } from "@/lib/supabase/files";
 import { loadLearningData } from "@/lib/learning";
 import StudentDashboard, { type StudentDashboardData } from "./student-dashboard";
 
@@ -14,7 +14,7 @@ export default async function StudentPage() {
     supabase.from("homework_assignments").select("id, title, instructions, due_at").eq("student_id", user.id).order("created_at", { ascending: false }),
     supabase.from("lessons").select("id, title, notes, zoom_url, starts_at, ends_at, state").eq("student_id", user.id).order("starts_at"),
     supabase.from("conversations").select("id").eq("student_id", user.id).maybeSingle(),
-    supabase.from("file_assets").select("id, student_id, assignment_id, submission_id, original_name, mime_type, object_path, bucket").eq("student_id", user.id).order("created_at", { ascending: false }),
+    loadAssets(supabase, [user.id]),
   ]);
   if (first.some(result => result.error)) throw new Error("Unable to load student workspace");
   const [{ data: profile }, { data: student }, { data: assignments }, { data: lessons }, { data: conversation }, { data: assets }] = first;

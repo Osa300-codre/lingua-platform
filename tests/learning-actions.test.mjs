@@ -72,6 +72,25 @@ test("payment persistence errors do not report success or revalidate", async () 
   // Ownership lookup also fails closed when the database is unavailable.
   await assert.rejects(h.actions.saveLessonPackage(payment()), /Forbidden/); assert.equal(h.refreshed.length, 0);
 });
+test("payment deletion calls the scoped RPC and refreshes both dashboards", async () => {
+  const h = harness();
+  assert.equal((await h.actions.deleteLessonPackage(form({ id: itemId, studentId: student }))).error, null);
+  assert.equal(h.writes[0].name, "delete_lesson_package");
+  assert.equal(h.writes[0].values.target_id, itemId); assert.equal(h.writes[0].values.owner_student, student);
+  assert.deepEqual(h.refreshed, ["/teacher", "/student"]);
+});
+for (const options of [{ role: "student" }, { authenticated: false }, { owner: student }, { active: false }]) {
+  test(`payment deletion rejects unauthorized context ${JSON.stringify(options)}`, async () => {
+    const h = harness(options);
+    await assert.rejects(h.actions.deleteLessonPackage(form({ id: itemId, studentId: student })), /Unauthorized|Forbidden/);
+    assert.equal(h.writes.length, 0);
+  });
+}
+test("payment deletion validates IDs before writing", async () => {
+  const h = harness(); assert.ok((await h.actions.deleteLessonPackage(form({ id: "invalid", studentId: student }))).error);
+  assert.equal(h.writes.length, 0);
+});
+
 test("completion action uses the authorized RPC and reports exhausted credits", async () => {
   const h = harness({ error: { message: "No lesson credits" } });
   assert.match((await h.actions.setLessonCompletion(form({ lessonId: itemId, completed: "true" }))).error, /не осталось уроков/);

@@ -110,7 +110,7 @@ for (const empty of [false, true]) {
     const tables = {
       profiles: [{ id: teacherId, full_name: "Teacher", role: "teacher" }, { id: studentId, full_name: "Active student", role: "student" }],
       students: empty ? [] : [{ id: studentId, teacher_id: teacherId, status: "active" }],
-      lessons: [studentId, otherStudentId].map((id) => ({ id: `lesson-${id}`, student_id: id, teacher_id: teacherId })),
+      lessons: [...[studentId, otherStudentId].map((id) => ({ id: `lesson-${id}`, student_id: id, teacher_id: teacherId })), { id: "deleted-lesson", student_id: studentId, teacher_id: teacherId, deleted_at: "2026-12-19T12:00:00Z" }],
       homework_assignments: [studentId, otherStudentId].map((id) => ({ id: `task-${id}`, student_id: id, teacher_id: teacherId })),
       conversations: [studentId, otherStudentId].map((id) => ({ id: `chat-${id}`, student_id: id, teacher_id: teacherId })),
       homework_submissions: [], messages: [], file_assets: [],
@@ -126,6 +126,7 @@ for (const empty of [false, true]) {
           const query = {
             select() { return this; }, order() { return this; }, limit() { return this; }, range(start, end) { rows = rows.slice(start, end + 1); return this; },
             eq(column, value) { rows = rows.filter((row) => row[column] === value); return this; },
+            is(column, value) { rows = rows.filter((row) => (row[column] ?? null) === value); return this; },
             in(column, values) { rows = rows.filter((row) => values.includes(row[column])); return this; },
             async maybeSingle() { return { data: rows[0] ?? null }; },
             then(resolve, reject) { return Promise.resolve({ data: rows }).then(resolve, reject); },

@@ -30,7 +30,7 @@ for (const role of ["teacher", "student"] as const) {
       await page.screenshot({ path: info.outputPath(`${role}-new-home-${width}.png`), fullPage: true });
       if (role === "teacher") {
         await page.getByRole("button", { name: /^Домашняя практика/ }).click();
-        await expect(page.locator(".topbar h1")).toHaveText("Ученики");
+        await expect(page.locator(".topbar h1")).toHaveText("Домашние задания");
         await expect(page.getByLabel("Название задания")).toBeVisible();
         await page.getByLabel("Название задания").fill("Quick-action task");
         await page.getByRole("button", { name: "Создать задание", exact: true }).click();
@@ -61,8 +61,8 @@ for (const role of ["teacher", "student"] as const) {
         await page.getByRole("button", { name: "Все разделы", exact: true }).click();
         await page.getByRole("button", { name: "Помощь", exact: true }).click();
       } else await page.getByRole("button", { name: "Открыть подсказки" }).click();
-      await guide.getByRole("button", { name: role === "teacher" ? "Открыть материалы" : "К материалам", exact: true }).click();
-      await expect(guide).toHaveCount(0); await expect(page.locator(".topbar h1")).toHaveText("Материалы");
+      await guide.getByRole("button", { name: role === "teacher" ? "Открыть домашние задания" : "К материалам", exact: true }).click();
+      await expect(guide).toHaveCount(0); await expect(page.locator(".topbar h1")).toHaveText(role === "teacher" ? "Домашние задания" : "Материалы");
     });
   }
   test(`${role}: task status and text filters, file search and empty results`, async ({ page }) => {
@@ -97,7 +97,7 @@ for (const role of ["teacher", "student"] as const) {
 test("attention shortcuts select the right student and never count submitted work as unfinished", async ({ page }) => {
   await start(page, "teacher", 1440);
   await page.locator(".attention-row").filter({ hasText: "Ответ ждёт вашей проверки" }).click();
-  await expect(page.locator(".topbar h1")).toHaveText("Ученики");
+  await expect(page.locator(".topbar h1")).toHaveText("Домашние задания");
   await expect(page.getByRole("button", { name: "На проверке", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".task-card")).toHaveCount(1);
   await page.request.post("/api/auth/sign-in", { data: { email: "student@example.test", password: "fixture-only" } });

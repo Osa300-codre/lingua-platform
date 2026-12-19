@@ -39,6 +39,8 @@ test("payment migration: real PostgreSQL triggers, balances and row-level securi
     await db.exec("grant select, insert, update, delete on all tables in schema public to authenticated");
     await db.exec(await migration("202612090005_edit_assignments_and_materials"));
     await db.exec(await migration("202612140006_payment_removal_and_multiple_attachments"));
+    await db.exec(await migration("202612190007_not_conducted_lesson_state"));
+    await db.exec(await migration("202612190008_lesson_history_management"));
     const as = async id => {
       await db.exec("reset role");
       await db.query("select set_config('request.jwt.claim.sub',$1,false)", [id]);
@@ -163,6 +165,75 @@ test("payment migration: real PostgreSQL triggers, balances and row-level securi
       await assert.rejects(db.query("select delete_lesson_package($1,$2)", [packageId, student]), /permission denied/);
       await db.exec(`reset role; update profiles set role='admin' where id='${otherTeacher}'`);
       await as(otherTeacher); await db.query("select delete_lesson_package($1,$2)", [packageId, student]);
+      await db.exec(`reset role; update profiles set role='teacher' where id='${otherTeacher}'`);
+    });
+    await t.test("not-conducted outcomes resolve pending lessons, refund once and can be corrected", async () => {
+      await clean(); await addPackage(); const id = await addLesson();
+      const mark = () => db.query("select mark_lesson_not_conducted($1)", [id]);
+      await mark(); await mark();
+      assert.equal(await scalar("select state from lessons where id=$1", [id]), "not_conducted");
+      assert.equal(await used(), 0);
+      await complete(id); await complete(id); assert.equal(await used(), 1);
+      await mark(); await mark(); assert.equal(await used(), 0);
+      assert.equal(await scalar("select package_id from lessons where id=$1", [id]), null);
+      assert.equal(await scalar("select completed_at from lessons where id=$1", [id]), null);
+      await complete(id); assert.equal(await used(), 1);
+      const future = await addLesson(true);
+      await assert.rejects(db.query("select mark_lesson_not_conducted($1)", [future]), /has not started/);
+      await db.query("select cancel_lesson($1,'')", [future]);
+      await assert.rejects(db.query("select mark_lesson_not_conducted($1)", [future]), /has not started|cancelled/);
+    });
+    await t.test("marking without credits is allowed and refund never restores a deleted payment", async () => {
+      await clean(); const id = await addLesson();
+      await db.query("select mark_lesson_not_conducted($1)", [id]);
+      await addPackage(2); await complete(id);
+      await db.query("select delete_lesson_package($1,$2)", [packageId, student]);
+      await db.query("select mark_lesson_not_conducted($1)", [id]);
+      assert.equal(await scalar("select count(*)::int from lesson_package_balances"), 0);
+      assert.equal(await scalar("select package_id from lessons where id=$1", [id]), null);
+      await assert.rejects(complete(id), /No lesson credits/);
+    });
+    await t.test("lesson deletion hides any outcome from both timetables without refunding completed credits", async () => {
+      await clean(); await addPackage(1); const completed = await addLesson(); await complete(completed);
+      const pending = await addLesson(); const absent = await addLesson(); const cancelled = await addLesson(true);
+      await db.query("select mark_lesson_not_conducted($1)", [absent]);
+      await db.query("select cancel_lesson($1,'')", [cancelled]);
+      for (const id of [completed, pending, absent, cancelled]) {
+        await db.query("select delete_teacher_lesson($1)", [id]);
+        await db.query("select delete_teacher_lesson($1)", [id]);
+      }
+      assert.equal(await scalar("select count(*)::int from lessons where deleted_at is null"), 0);
+      assert.equal(await used(), 1);
+      assert.equal(await scalar("select state from lessons where id=$1", [completed]), "completed");
+      await assert.rejects(complete(await addLesson()), /No lesson credits/);
+      // No direct hard-delete shortcut may erase accounting history.
+      assert.equal((await db.query("delete from lessons where id=$1 returning id", [completed])).rows.length, 0);
+      await as(student);
+      assert.equal(await scalar("select count(*)::int from lessons where deleted_at is null and id=$1", [completed]), 0);
+      assert.equal(await used(), 1); // security_invoker aggregation still counts archived usage
+      await as(teacher);
+      await assert.rejects(complete(completed), /deleted/);
+      await assert.rejects(undo(completed), /deleted/);
+      await assert.rejects(db.query("select mark_lesson_not_conducted($1)", [completed]), /deleted/);
+      await assert.rejects(db.query("select cancel_lesson($1,'')", [cancelled]), /deleted|cannot be cancelled/);
+      await assert.rejects(db.query("update lessons set state='scheduled' where id=$1", [completed]), /deleted/);
+    });
+    await t.test("lesson management is scoped to active assigned students or admins", async () => {
+      await clean(); const id = await addLesson();
+      for (const rpc of ["mark_lesson_not_conducted", "delete_teacher_lesson"]) {
+        for (const caller of [student, otherStudent, otherTeacher]) {
+          await as(caller); await assert.rejects(db.query(`select ${rpc}($1)`, [id]), /Not authorized/);
+        }
+        await db.exec("reset role; set role anon");
+        await assert.rejects(db.query(`select ${rpc}($1)`, [id]), /permission denied/);
+      }
+      await db.exec(`reset role; update students set status='archived' where id='${student}'`);
+      await as(teacher);
+      for (const rpc of ["mark_lesson_not_conducted", "delete_teacher_lesson"]) await assert.rejects(db.query(`select ${rpc}($1)`, [id]), /not active/);
+      await db.exec(`reset role; update students set status='active' where id='${student}'; update profiles set role='admin' where id='${otherTeacher}'`);
+      await as(otherTeacher);
+      await db.query("select mark_lesson_not_conducted($1)", [id]);
+      await db.query("select delete_teacher_lesson($1)", [id]);
       await db.exec(`reset role; update profiles set role='teacher' where id='${otherTeacher}'`);
     });
     await t.test("progress, dictionary, grades and resource links are private and writable only by the teacher", async () => {

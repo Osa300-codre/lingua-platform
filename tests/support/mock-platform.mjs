@@ -136,10 +136,26 @@ export function startMock(port = 3298) {
       target.deleted_at ??= new Date().toISOString();
       mutations.push({ table: "delete_lesson_package" }); return reply(null);
     }
+    if (["/rest/v1/rpc/mark_lesson_not_conducted", "/rest/v1/rpc/delete_teacher_lesson"].includes(url.pathname)) {
+      const operation = url.pathname.split("/").at(-1);
+      if (failure === operation) { failure = ""; return reply({ message: "Simulated failure" }, 503); }
+      const lesson = tables.lessons.find(item => item.id === body.target_lesson_id);
+      const student = tables.students.find(item => item.id === lesson?.student_id && item.status === "active");
+      if (!lesson || student?.teacher_id !== authId) return reply({ message: "Not authorized" }, 403);
+      if (operation === "delete_teacher_lesson") lesson.deleted_at ??= new Date().toISOString();
+      else {
+        if (lesson.deleted_at) return reply({ message: "Lesson is deleted" }, 400);
+        if (new Date(lesson.starts_at) > new Date()) return reply({ message: "Lesson has not started" }, 400);
+        if (lesson.state === "cancelled") return reply({ message: "Lesson is cancelled" }, 400);
+        Object.assign(lesson, { state: "not_conducted", package_id: null, completed_at: null });
+      }
+      mutations.push({ table: operation }); return reply(null);
+    }
     if (url.pathname === "/rest/v1/rpc/set_lesson_completion") {
       const lesson = tables.lessons.find(item => item.id === body.target_lesson_id);
       if (!lesson || lesson.teacher_id !== authId) return reply({ message: "Not authorized" }, 403);
-      if (body.is_completed && lesson.state === "scheduled") {
+      if (lesson.deleted_at || lesson.state === "cancelled") return reply({ message: "Lesson is not scheduled" }, 400);
+      if (body.is_completed && ["scheduled", "not_conducted"].includes(lesson.state)) {
         if (new Date(lesson.starts_at) > new Date()) return reply({ message: "Lesson has not started" }, 400);
         const available = [...tables.lesson_packages].filter(item => !item.deleted_at).sort((a, b) => a.created_at.localeCompare(b.created_at)).find(item => item.student_id === lesson.student_id && item.total_lessons > tables.lessons.filter(row => row.package_id === item.id && row.state === "completed").length);
         if (!available) return reply({ message: "No lesson credits" }, 400);
@@ -176,7 +192,7 @@ export function startMock(port = 3298) {
       const source = table === "lesson_package_balances" ? tables.lesson_packages.filter(item => !item.deleted_at).map(item => ({ ...item, used: tables.lessons.filter(row => row.package_id === item.id && row.state === "completed").length })) : tables[table];
       if (!source) return reply({ message: `Unknown table ${table}` }, 500);
       if (failure === table) { failure = ""; return reply({ message: "Simulated failure" }, 503); }
-      let rows = source.filter(row => [...url.searchParams].every(([key, value]) => value.startsWith("eq.") ? String(row[key]) === value.slice(3) : value.startsWith("in.") ? value.slice(4, -1).split(",").includes(String(row[key])) : true));
+      let rows = source.filter(row => [...url.searchParams].every(([key, value]) => value === "is.null" ? row[key] == null : value.startsWith("eq.") ? String(row[key]) === value.slice(3) : value.startsWith("in.") ? value.slice(4, -1).split(",").includes(String(row[key])) : true));
       if (req.method === "POST") {
         const inserted = [];
         for (const values of Array.isArray(body) ? body : [body]) {

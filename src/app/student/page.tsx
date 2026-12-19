@@ -12,7 +12,7 @@ export default async function StudentPage() {
     supabase.from("profiles").select("full_name, role").eq("id", user.id).maybeSingle(),
     supabase.from("students").select("teacher_id").eq("id", user.id).maybeSingle(),
     supabase.from("homework_assignments").select("id, title, instructions, due_at").eq("student_id", user.id).order("created_at", { ascending: false }),
-    supabase.from("lessons").select("id, title, notes, zoom_url, starts_at, ends_at, state").eq("student_id", user.id).order("starts_at"),
+    supabase.from("lessons").select("id, title, notes, zoom_url, starts_at, ends_at, state").eq("student_id", user.id).is("deleted_at", null).order("starts_at"),
     supabase.from("conversations").select("id").eq("student_id", user.id).maybeSingle(),
     loadAssets(supabase, [user.id]),
   ]);

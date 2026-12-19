@@ -97,6 +97,33 @@ test("completion action uses the authorized RPC and reports exhausted credits", 
   assert.equal(h.writes[0].name, "set_lesson_completion"); assert.equal(h.writes[0].values.is_completed, true);
   assert.equal(h.refreshed.length, 0);
 });
+for (const [action, rpc] of [["markLessonNotConducted", "mark_lesson_not_conducted"], ["deleteTeacherLesson", "delete_teacher_lesson"]]) {
+  test(`${action} validates the lesson and refreshes both dashboards only after success`, async () => {
+    const h = harness();
+    assert.ok((await h.actions[action](form({ lessonId: "bad-id" }))).error);
+    assert.equal(h.writes.length, 0);
+    assert.equal((await h.actions[action](form({ lessonId: itemId }))).error, null);
+    assert.equal(h.writes[0].name, rpc);
+    assert.equal(h.writes[0].values.target_lesson_id, itemId);
+    assert.deepEqual(h.refreshed, ["/teacher", "/student"]);
+    const failed = harness({ error: { message: "Not authorized" } });
+    assert.ok((await failed.actions[action](form({ lessonId: itemId }))).error);
+    assert.equal(failed.refreshed.length, 0);
+  });
+  for (const options of [{ role: "student" }, { role: null }, { authenticated: false }]) {
+    test(`${action} rejects unauthorized caller ${JSON.stringify(options)}`, async () => {
+      const h = harness(options);
+      await assert.rejects(h.actions[action](form({ lessonId: itemId })), /Unauthorized|Forbidden/);
+      assert.equal(h.writes.length, 0);
+    });
+  }
+}
+test("not-conducted action explains that future lessons cannot be marked", async () => {
+  const h = harness({ error: { message: "Lesson has not started" } });
+  assert.match((await h.actions.markLessonNotConducted(form({ lessonId: itemId }))).error, /после его начала/);
+  assert.equal(h.refreshed.length, 0);
+});
+
 test("blank progress values stay unevaluated, not zero", async () => {
   const h = harness(); const result = await h.actions.saveLearningProfile(form({ studentId: student, level: "B1", telegramUrl: "", grammar: "", vocabulary: "0", listening: "70", speaking: "" }));
   assert.equal(result.error, null);

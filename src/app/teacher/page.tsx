@@ -11,7 +11,7 @@ export default async function TeacherPage() {
   const results = await Promise.all([
     supabase.from("profiles").select("full_name, role").eq("id", user.id).maybeSingle(),
     supabase.from("students").select("id, status").eq("teacher_id", user.id).eq("status", "active"),
-    supabase.from("lessons").select("id, student_id, title, starts_at, ends_at, state, zoom_url").eq("teacher_id", user.id).order("starts_at"),
+    supabase.from("lessons").select("id, student_id, title, starts_at, ends_at, state, zoom_url").eq("teacher_id", user.id).is("deleted_at", null).order("starts_at"),
     supabase.from("homework_assignments").select("id, student_id, title, instructions, due_at").eq("teacher_id", user.id).order("created_at", { ascending: false }),
     supabase.from("conversations").select("id, student_id").eq("teacher_id", user.id),
   ]);

@@ -67,6 +67,27 @@ export async function setLessonCompletion(form: FormData) {
   refresh(); return { error: null };
 }
 
+export async function markLessonNotConducted(form: FormData) {
+  const parsed = uuid.safeParse(form.get("lessonId"));
+  if (!parsed.success) return { error: "Некорректное занятие." };
+  const supabase = await teacherClient();
+  const { error } = await supabase.rpc("mark_lesson_not_conducted", { target_lesson_id: parsed.data });
+  if (error) {
+    if (error.message.includes("not started")) return { error: "Отметить занятие как непроведённое можно только после его начала." };
+    return { error: "Не удалось отметить занятие как непроведённое. Обновите страницу и повторите попытку." };
+  }
+  refresh(); return { error: null };
+}
+
+export async function deleteTeacherLesson(form: FormData) {
+  const parsed = uuid.safeParse(form.get("lessonId"));
+  if (!parsed.success) return { error: "Некорректное занятие." };
+  const supabase = await teacherClient();
+  const { error } = await supabase.rpc("delete_teacher_lesson", { target_lesson_id: parsed.data });
+  if (error) return { error: "Не удалось удалить занятие. Обновите страницу и повторите попытку." };
+  refresh(); return { error: null };
+}
+
 export async function saveLearningProfile(form: FormData) {
   const fields = Object.fromEntries(form);
   const skills = Object.fromEntries(SKILLS.map(({ key }) => [key, fields[key] === "" || fields[key] == null ? null : fields[key]]));
